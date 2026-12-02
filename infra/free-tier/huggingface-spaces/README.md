@@ -12,7 +12,7 @@ short_description: Control plane and bot supervisor for .ipynb Python & Telegram
 
 # IPYNB Hosting Server — Hugging Face Docker Space (PRO Required)
 
-> **Note:** Hugging Face Static Spaces remain free for everyone, while `sdk: docker` Spaces (`cpu-basic`) return `HTTP 402` unless your account has **Hugging Face PRO**. Use [Render Free](../render-control-plane.yaml) or **ClawCloud Run** (`run.claw.cloud`, $0 with GitHub >= 180 days) if you do not use HF PRO.
+> **Note:** Hugging Face Static Spaces remain free for everyone, while `sdk: docker` Spaces (`cpu-basic`) return `HTTP 402` unless your account has **Hugging Face PRO**. Use [Render Free](../render-control-plane.yaml) (`750 hrs/mo`, no credit card) or a free shell host like **Serv00** if you do not use HF PRO.
 
 Deploy the complete **IPYNB Hosting Server** (React Dashboard + FastAPI Control Plane + Embedded Bot Supervisor) in a single container on Hugging Face Spaces (`2 vCPU, 16 GB RAM, 50 GB ephemeral disk`).
 

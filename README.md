@@ -61,21 +61,21 @@ Runs Postgres 16, Redis 7, FastAPI control plane, federated worker, and an unpri
 
 ## 100% No-Credit-Card $0 Cloud Quickstart
 
-Deploy the control plane + UI for **$0/month with zero credit card required** via **Render Free**, **GitHub Pages**, **Neon Postgres**, or **ClawCloud Run** (`$5/mo` credit with GitHub >= 180 days). *(Note: Hugging Face `sdk: docker` Spaces now require Hugging Face PRO; only HF Static Spaces are free without PRO.)* See [docs/DEPLOYMENT_FREE_TIER.md](docs/DEPLOYMENT_FREE_TIER.md) for the complete provider comparison.
+Deploy the control plane + UI for **$0/month with zero credit card required** via **Render Free**, **GitHub Pages**, and **Neon/Supabase Postgres** — plus pre-built public container images at `ghcr.io/shoumikbalasomu/ipynb-hosting-tg:latest` via [.github/workflows/docker-image.yml](.github/workflows/docker-image.yml). *(Note: Hugging Face `sdk: docker` Spaces now require Hugging Face PRO (`HTTP 402`), and ClawCloud Run shut down `run.claw.cloud` in May 2026.)* See [docs/DEPLOYMENT_FREE_TIER.md](docs/DEPLOYMENT_FREE_TIER.md) for the complete provider comparison.
 
 ### Option A: GitHub Pages UI + Render Free Control Plane + Neon Postgres ($0, No Card)
 
 1. Provision a free Postgres DB on **Neon** or **Supabase** (`DATABASE_URL`).
-2. Deploy [infra/free-tier/render-control-plane.yaml](infra/free-tier/render-control-plane.yaml) as a Render Blueprint (`plan: free`, `all-in-one.Dockerfile`, auto-generated secrets via `generateValue: true`, `/api/health` probe); paste `DATABASE_URL` and `CORS_ORIGINS=https://<YOUR_USER>.github.io,https://<YOUR_SERVICE>.onrender.com`.
+2. Deploy [infra/free-tier/render-control-plane.yaml](infra/free-tier/render-control-plane.yaml) as a Render Blueprint (`plan: free`, `all-in-one.Dockerfile`, auto-generated secrets via `generateValue: true`, `/api/health` probe); paste `DATABASE_URL` and `CORS_ORIGINS=https://<YOUR_USER>.github.io,https://<YOUR_SERVICE>.onrender.com`. (`750` free hrs/mo covers 1 service continuously if kept warm with an external `<15m` `/api/health` check.)
 3. Enable **GitHub Pages -> Source: GitHub Actions** (deploys automatically via [.github/workflows/pages.yml](.github/workflows/pages.yml) with `VITE_BASE_PATH=/IPYNB-Hosting-TG/`), then connect directly in the browser via optional repo Variables (`VITE_API_BASE_URL` / `VITE_WS_BASE_URL`) or the login screen's **"Connect Remote Backend URL"** panel.
 
-### Option B: All-in-One Container (ClawCloud Run Zero-Card or Hugging Face Spaces PRO)
+### Option B: Public GHCR Container Image (`ghcr.io/shoumikbalasomu/ipynb-hosting-tg:latest`)
 
-Run `infra/docker/all-in-one.Dockerfile` (`PORT=8000`, `SERVE_STATIC_DIR=/app/frontend_dist`) on **ClawCloud Run** ($0 / $5 monthly credit via GitHub >= 180 days, 24/7 without 15m idle sleep) or deploy [infra/free-tier/huggingface-spaces/](infra/free-tier/huggingface-spaces/README.md) on Hugging Face PRO (`7860`, auto `0600` `.runtime_secrets`).
+Run our pre-built non-root image on any self-hosted Docker host, VPS, or Hugging Face PRO Docker Space (`infra/free-tier/huggingface-spaces/README.md`).
 
 | Stack Tier | Credit Card / Plan Required? | Compute / Storage Highlights |
 | --- | --- | --- |
-| **ClawCloud Run (GitHub >= 180d) / Render Free / GitHub Pages / Cloudflare Pages / Vercel Hobby / Neon / Supabase / Turso / Cloudflare Quick Tunnel** | **No ($0, Zero Card)** | `$5/mo` container credit (no 15m sleep), Render Free control plane, global static UI CDN, managed Postgres, instant Quick Tunnel |
+| **Render Free / GitHub Pages / Cloudflare Pages / Vercel Hobby / Neon / Supabase / Turso / Serv00 / Leapcell / Cloudflare Quick Tunnel** | **No ($0, Zero Card)** | `750h/mo` Render Free control plane, global static UI CDN, managed Postgres, FreeBSD shell (`Serv00`), instant Quick Tunnel |
 | **Oracle Cloud Always Free / Google Cloud Run / Azure Container Apps / Koyeb / HF Docker Spaces (PRO)** | **Card verification or PRO plan** | 24/7 always-on ARM A1.Flex VMs (24 GB RAM), scale-to-zero workers, or 16 GB HF Docker Spaces |
 
 ## Security & Operations
