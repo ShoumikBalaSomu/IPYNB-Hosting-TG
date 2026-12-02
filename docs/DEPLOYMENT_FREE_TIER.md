@@ -1,18 +1,18 @@
 # Zero-Cost Deployment Architecture ($0/Month Tiers)
 
-This guide covers deploying **IPYNB Hosting Server** on **$0/month cloud tiers** — starting with a **100% No-Credit-Card Stack** (Hugging Face Spaces 16 GB Docker, GitHub Pages, Render Free, Neon/Supabase Postgres) and scaling up to **24/7 always-on execution** and **automatic failover** across card-verified Always Free clouds.
+This guide covers deploying **IPYNB Hosting Server** on **$0/month cloud tiers** — starting with **100% No-Credit-Card Stacks** (**Render Free**, **ClawCloud Run** via 180+ day GitHub account, **GitHub Pages**, **Neon/Supabase Postgres**) and scaling up to **24/7 always-on execution** and **automatic failover** across card-verified Always Free and PRO tiers.
 
 ---
 
-## 1. Zero-Card vs. Card-Verified Free Tiers
+## 1. Zero-Card vs. Card / Subscription Tiers
 
 ### 100% No-Credit-Card $0 Tiers
 
 | Platform | Credit Card Required? | Monthly Free Quota | Sleep / Spin-Down / Operational Caveat | Best Role |
 | :--- | :--- | :--- | :--- | :--- |
-| **Hugging Face Spaces (Free CPU Basic Docker)** | **No** | **2 vCPU, 16 GB RAM**, 50 GB ephemeral disk | Pauses after **~48h** of zero inbound HTTP traffic; ephemeral local disk unless `DATABASE_URL` points to Neon/Supabase. Runs `sdk: docker`, `app_port: 7860`, iframe-safe (`ALLOW_EMBED_ORIGINS=https://huggingface.co`). | **1-Click All-in-One Single Container** |
-| **GitHub Pages** | **No** | 1 GB site size, 100 GB/mo soft bandwidth (public repos) | Static edge SPA only; connects to Render/HF Space/Tunnel backend via `VITE_API_BASE_URL` or runtime **"Connect Remote Backend URL"** UI override. | **Primary Zero-Card Edge UI** |
-| **Render Free Web Service** | **No** | 750 instance hrs/mo, 512 MB RAM, 0.1 shared CPU | **Spins down after 15 min** without inbound HTTP traffic (`~30–60s` cold start). Background bots pause while suspended. | **Zero-Card Control Plane** (`render-control-plane.yaml`) or **Standby Worker** (`render.yaml`) |
+| **ClawCloud Run (`run.claw.cloud`)** | **No** (GitHub login >= 180 days) | **$5/month recurring free credit** (up to `0.5 vCPU / 1 GB RAM` stays within free balance) | No 15-minute sleep! Requires a GitHub account aged **>= 180 days** for recurring monthly credit. | **Primary Zero-Card 24/7 Container** |
+| **Render Free Web Service** | **No** | 750 instance hrs/mo, 512 MB RAM, 0.1 shared CPU | **Spins down after 15 min** without inbound HTTP traffic (`~30–60s` cold start); ephemeral disk without external `DATABASE_URL`. | **Zero-Card Control Plane** (`render-control-plane.yaml`) or **Standby Worker** (`render.yaml`) |
+| **GitHub Pages** | **No** | 1 GB site size, 100 GB/mo soft bandwidth (public repos) | Static edge SPA only; connects to Render/ClawCloud/Tunnel backend via `VITE_API_BASE_URL` or runtime **"Connect Remote Backend URL"** UI override. | **Primary Zero-Card Edge UI** |
 | **Cloudflare Pages** | **No** | Unlimited static bandwidth/requests, 500 builds/mo | Static edge only; WebSockets connect directly to control plane via `VITE_WS_BASE_URL` or runtime URL override. | **Alternative Edge UI** |
 | **Vercel Hobby** | **No** | 100 GB bandwidth, 6,000 build mins/mo | Personal/non-commercial hobby use only; static SPA rewrite via [infra/free-tier/vercel.json](../infra/free-tier/vercel.json). | **Alternative Edge UI** |
 | **Neon Postgres** | **No** | 0.5 GB storage, 190 compute hours/mo | Scales to zero after 5 min idle (`~300–800 ms` cold start on first query). Active control-plane checks keep compute warm while bots run. | **Managed Zero-Card Postgres** (`DATABASE_URL`) |
@@ -20,14 +20,15 @@ This guide covers deploying **IPYNB Hosting Server** on **$0/month cloud tiers**
 | **Turso (libSQL)** | **No** | Free Starter tier (SQLite-compatible edge DB) | App uses `sqlite+aiosqlite` / `postgresql+asyncpg` natively; Turso requires an external local-file replica sync sidecar (`sqld`/libSQL sync), whereas Neon/Supabase plug directly into `DATABASE_URL`. | **Optional SQLite Edge Replication** |
 | **Cloudflare Quick Tunnel (`trycloudflare.com`)** | **No** | Unlimited ephemeral HTTPS/WSS tunnel (no account required) | URL rotates whenever `cloudflared` restarts; ideal for instant local PC / Colab / Termux exposure to GitHub Pages UI. | **Zero-Card Local Tunnel** |
 
-### Card-Verified Free Tiers ($0 Within Free Grants)
+### Card-Verified Free & PRO-Gated Tiers
 
-| Platform | Credit Card Required? | Monthly Free Quota | Sleep / Spin-Down / Operational Caveat | Best Role |
+| Platform | Credit Card / Plan Required? | Monthly Quota | Sleep / Spin-Down / Operational Caveat | Best Role |
 | :--- | :--- | :--- | :--- | :--- |
-| **Oracle Cloud Always Free (ARM `A1.Flex` & AMD `E2.1.Micro`)** | **Yes** (identity verification only) | **4 OCPUs, 24 GB RAM** ARM + 2x `1 GB` AMD VMs, 200 GB storage, 10 TB egress | **Always-on 24/7 (no idle sleep)**. Home-region A1 stock can require retrying ADs during initial VM creation. | **Primary 24/7 Bot Runner & Control Plane** |
+| **Oracle Cloud Always Free (ARM `A1.Flex` & AMD `E2.1.Micro`)** | **Yes** (card identity verification) | **4 OCPUs, 24 GB RAM** ARM + 2x `1 GB` AMD VMs, 200 GB storage, 10 TB egress | **Always-on 24/7 (no idle sleep)**. Home-region A1 stock can require retrying ADs during initial VM creation. | **Primary 24/7 Bot Runner & Control Plane** |
 | **Google Cloud Run** | **Yes** (billing verification) | 2M requests, 360k GB-sec, 180k vCPU-sec/mo | With `minScale: 0` + `cpu-throttling: true`, CPU throttles outside HTTP requests (`1–3s` cold start). | **Scale-to-Zero Standby Worker** |
 | **Azure Container Apps** | **Yes** (subscription verification) | 2M requests, 360k GiB-sec, 180k vCPU-sec/mo | `minReplicas: 0` cold starts on HTTP trigger (`~2–5s`). | **Scale-to-Zero Standby Worker** |
-| **Koyeb Free** | **Yes** (card/identity verification) | 1 free web service (`0.1 vCPU`, `512 MB RAM`, `2 GB SSD`) | Sleeps on prolonged HTTP inactivity; wakes on HTTP `/health` request. | **Standby Failover Worker** |
+| **Koyeb Free** | **Yes** (card verification hold) | 1 free web service (`0.1 vCPU`, `512 MB RAM`, `2 GB SSD`) | Requires card verification at signup; scales to zero after inactivity, wakes on `/health`. | **Standby Failover Worker** |
+| **Hugging Face Spaces (`cpu-basic` Docker SDK)** | **Hugging Face PRO** (live API returns `402` for non-PRO Docker Spaces) | **2 vCPU, 16 GB RAM**, 50 GB ephemeral disk | Static HTML/JS Spaces remain free without PRO, whereas `sdk: docker` requires HF PRO. Pauses after ~48h zero traffic. | **PRO-Tier Single Container** |
 
 > **Optional Cache / PubSub:** [Upstash Redis](https://upstash.com/) offers a free `256 MB` tier (`rediss://...`); keep `REDIS_URL=""` on single-instance control planes (Hugging Face Spaces / Render Free) to use the zero-cost in-memory EventBus & rate limiter.
 
@@ -35,7 +36,9 @@ This guide covers deploying **IPYNB Hosting Server** on **$0/month cloud tiers**
 
 ## 2. Zero-Card Stack Setup Instructions ($0, No Credit Card)
 
-### Option A: 1-Click Single Container on Hugging Face Spaces (16 GB RAM, $0, No Card)
+### Option A: Single Container on Hugging Face Spaces (Requires HF PRO for Docker SDK)
+
+> **Policy Note:** Hugging Face Static Spaces are free for everyone, whereas `sdk: docker` Spaces now return `HTTP 402` unless your account has **Hugging Face PRO**. For $0 No-Card containers, use **Option B (Render Free)** or **ClawCloud Run** (`$5/mo` with GitHub >= 180 days).
 
 Runs the **React SPA + FastAPI Control Plane + Embedded Bot Supervisor** in a single hardened UID `1000:1000` container on port `7860`:
 
@@ -115,9 +118,9 @@ flowchart TB
 
 | Layer | Zero-Card Provider | Always-On / Fallback Provider | Config Location |
 | :--- | :--- | :--- | :--- |
-| **Single-Container Stack** | Hugging Face Spaces (16 GB Docker) or Render Free | Local Docker / `all-in-one.Dockerfile` | [all-in-one.Dockerfile](../infra/docker/all-in-one.Dockerfile), [huggingface-spaces/](../infra/free-tier/huggingface-spaces/README.md), [render-control-plane.yaml](../infra/free-tier/render-control-plane.yaml) |
+| **Single-Container Stack** | Render Free or ClawCloud Run (GitHub >= 180d) | Local Docker / `all-in-one.Dockerfile` / HF Spaces (PRO) | [all-in-one.Dockerfile](../infra/docker/all-in-one.Dockerfile), [huggingface-spaces/](../infra/free-tier/huggingface-spaces/README.md), [render-control-plane.yaml](../infra/free-tier/render-control-plane.yaml) |
 | **Frontend SPA** | GitHub Pages, Cloudflare Pages, Vercel Hobby | Nginx unprivileged container (`:8080`) | [pages.yml](../.github/workflows/pages.yml), [cloudflare-pages.md](../infra/free-tier/cloudflare-pages.md), [vercel.json](../infra/free-tier/vercel.json) |
-| **Control Plane** | Render Free (`render-control-plane.yaml`), HF Spaces | Oracle Cloud Always Free VM + Caddy/Nginx TLS | [backend.Dockerfile](../infra/docker/backend.Dockerfile), [docker-compose.yml](../infra/docker-compose.yml) |
+| **Control Plane** | Render Free (`render-control-plane.yaml`), ClawCloud Run | Oracle Cloud Always Free VM + Caddy/Nginx TLS, HF Spaces (PRO) | [backend.Dockerfile](../infra/docker/backend.Dockerfile), [docker-compose.yml](../infra/docker-compose.yml) |
 | **Database** | Neon or Supabase Free Postgres (`asyncpg`) | SQLite WAL (`sqlite+aiosqlite:///./data/ipynb_host.db`) | [backend/app/db.py](../backend/app/db.py) |
 | **Cache / PubSub** | Upstash Free Redis (`rediss://...`) | In-process EventBus & rate limiter (`REDIS_URL=""`) | [.env.example](../.env.example) |
 | **Primary Workers (24/7)** | Local PC / Tunnel | Oracle Cloud Always Free ARM / AMD VMs | [oracle-vm-bootstrap.sh](../infra/free-tier/oracle-vm-bootstrap.sh), [ipynb-worker.service](../infra/free-tier/systemd/ipynb-worker.service) |

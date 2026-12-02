@@ -61,33 +61,22 @@ Runs Postgres 16, Redis 7, FastAPI control plane, federated worker, and an unpri
 
 ## 100% No-Credit-Card $0 Cloud Quickstart
 
-Deploy the entire control plane + UI for **$0/month with zero credit card required** using either option below (see [docs/DEPLOYMENT_FREE_TIER.md](docs/DEPLOYMENT_FREE_TIER.md) for the complete provider comparison with a **Credit Card Required?** matrix):
+Deploy the control plane + UI for **$0/month with zero credit card required** via **Render Free**, **GitHub Pages**, **Neon Postgres**, or **ClawCloud Run** (`$5/mo` credit with GitHub >= 180 days). *(Note: Hugging Face `sdk: docker` Spaces now require Hugging Face PRO; only HF Static Spaces are free without PRO.)* See [docs/DEPLOYMENT_FREE_TIER.md](docs/DEPLOYMENT_FREE_TIER.md) for the complete provider comparison.
 
-### Option A: 1-Click Single Container on Hugging Face Spaces (2 vCPU, 16 GB RAM, 50 GB Disk, $0, No Card)
-
-```bash
-git clone https://github.com/ShoumikBalaSomu/IPYNB-Hosting-TG.git ipynb-hf-space
-cd ipynb-hf-space
-cp infra/free-tier/huggingface-spaces/Dockerfile ./Dockerfile
-cp infra/free-tier/huggingface-spaces/README.md ./README.md
-git add Dockerfile README.md
-git commit -m "Configure Hugging Face Docker Space"
-git push https://huggingface.co/spaces/<YOUR_HF_USER>/<YOUR_SPACE> main
-```
-
-- Boots immediately out of the box (`entrypoint.sh` generates `0600` runtime secrets under `/tmp/ipynb_data/.runtime_secrets` if Space Secrets are unset) on port `7860` with `SERVE_STATIC_DIR=/app/frontend_dist` and `ALLOW_EMBED_ORIGINS=https://huggingface.co`.
-- Add Space Secrets `JWT_SECRET`, `MASTER_KEY`, `FEDERATION_TOKEN`, and `DATABASE_URL` (free [Neon](https://neon.tech) / [Supabase](https://supabase.com) Postgres) in Space Settings so state survives rebuilds and 48h sleep pauses.
-
-### Option B: GitHub Pages UI + Render Free Control Plane + Neon Postgres ($0, No Card)
+### Option A: GitHub Pages UI + Render Free Control Plane + Neon Postgres ($0, No Card)
 
 1. Provision a free Postgres DB on **Neon** or **Supabase** (`DATABASE_URL`).
 2. Deploy [infra/free-tier/render-control-plane.yaml](infra/free-tier/render-control-plane.yaml) as a Render Blueprint (`plan: free`, `all-in-one.Dockerfile`, auto-generated secrets via `generateValue: true`, `/api/health` probe); paste `DATABASE_URL` and `CORS_ORIGINS=https://<YOUR_USER>.github.io,https://<YOUR_SERVICE>.onrender.com`.
 3. Enable **GitHub Pages -> Source: GitHub Actions** (deploys automatically via [.github/workflows/pages.yml](.github/workflows/pages.yml) with `VITE_BASE_PATH=/IPYNB-Hosting-TG/`), then connect directly in the browser via optional repo Variables (`VITE_API_BASE_URL` / `VITE_WS_BASE_URL`) or the login screen's **"Connect Remote Backend URL"** panel.
 
-| Stack Tier | Credit Card Required? | Compute / Storage Highlights |
+### Option B: All-in-One Container (ClawCloud Run Zero-Card or Hugging Face Spaces PRO)
+
+Run `infra/docker/all-in-one.Dockerfile` (`PORT=8000`, `SERVE_STATIC_DIR=/app/frontend_dist`) on **ClawCloud Run** ($0 / $5 monthly credit via GitHub >= 180 days, 24/7 without 15m idle sleep) or deploy [infra/free-tier/huggingface-spaces/](infra/free-tier/huggingface-spaces/README.md) on Hugging Face PRO (`7860`, auto `0600` `.runtime_secrets`).
+
+| Stack Tier | Credit Card / Plan Required? | Compute / Storage Highlights |
 | --- | --- | --- |
-| **Hugging Face Spaces / GitHub Pages / Render Free / Cloudflare Pages / Vercel Hobby / Neon / Supabase / Turso / Cloudflare Quick Tunnel** | **No ($0, Zero Card)** | 16 GB Docker Space, global static UI CDN, Render Free control plane, managed Postgres, instant Quick Tunnel |
-| **Oracle Cloud Always Free / Google Cloud Run / Azure Container Apps / Koyeb** | **Yes (card/identity verification, $0 Always Free)** | 24/7 always-on ARM A1.Flex VMs (24 GB RAM) & scale-to-zero standby workers |
+| **ClawCloud Run (GitHub >= 180d) / Render Free / GitHub Pages / Cloudflare Pages / Vercel Hobby / Neon / Supabase / Turso / Cloudflare Quick Tunnel** | **No ($0, Zero Card)** | `$5/mo` container credit (no 15m sleep), Render Free control plane, global static UI CDN, managed Postgres, instant Quick Tunnel |
+| **Oracle Cloud Always Free / Google Cloud Run / Azure Container Apps / Koyeb / HF Docker Spaces (PRO)** | **Card verification or PRO plan** | 24/7 always-on ARM A1.Flex VMs (24 GB RAM), scale-to-zero workers, or 16 GB HF Docker Spaces |
 
 ## Security & Operations
 
