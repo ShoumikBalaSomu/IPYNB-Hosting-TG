@@ -18,8 +18,8 @@ from typing import Any
 
 import nbformat
 
-SAFE_PKG_RE = re.compile(r"^[A-Za-z0-9._\-\[\]=<>!~,@:/+]+$")
-SHELL_META_RE = re.compile(r"[;&|`$><()\n\r\\]")
+SAFE_PKG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-\[\]=<>!~,@:+]*$")
+SHELL_META_RE = re.compile(r"(?:[;&|`$()\n\r\\]|>>|<<|(?:^|\s)[><])")
 ALLOWED_PIP_FLAGS = frozenset({"-q", "--quiet", "--no-deps", "--upgrade", "-U", "--no-cache-dir"})
 DISALLOWED_PIP_FLAGS = (
     "--index-url",

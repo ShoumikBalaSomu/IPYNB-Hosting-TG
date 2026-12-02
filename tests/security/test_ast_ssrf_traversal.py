@@ -19,6 +19,7 @@ from backend.app.security import (
     validate_notebook_bytes,
     validate_webhook_url,
 )
+from worker.notebook_engine import extract_notebook_cells, parse_requirements_packages
 
 
 def _make_nb(cells: list[dict], *, major: int = 4, minor: int = 5) -> bytes:
@@ -166,6 +167,42 @@ class TestASTSafetyScanner:
         assert report.highest_severity in (None, Severity.INFO)
         assert report.summary[Severity.CRITICAL.value] == 0
         assert report.summary[Severity.HIGH.value] == 0
+
+    def test_allows_pep508_version_specifiers_while_blocking_redirections(self) -> None:
+        pep508_nb = {
+            "nbformat": 4,
+            "nbformat_minor": 5,
+            "metadata": {},
+            "cells": [
+                {"cell_type": "code", "source": '%pip install aiogram>=3.34.0 "pydantic>=2.0,<3.0" httpx~=0.28\nprint("ok")\n'},
+            ],
+        }
+        report = scan_notebook(pep508_nb)
+        assert report.summary[Severity.CRITICAL.value] == 0
+        assert report.summary[Severity.HIGH.value] == 0
+        assert {f.rule_id for f in report.findings} == {"pip_magic_install"}
+
+        extracted = extract_notebook_cells(pep508_nb)
+        assert extracted.rejected_magics == []
+        assert extracted.pip_packages == ["aiogram>=3.34.0", "pydantic>=2.0,<3.0", "httpx~=0.28"]
+
+        reqs = parse_requirements_packages("aiogram>=3.34.0\nhttpx>=0.27,<1.0\nrequests > /tmp/pwn\n")
+        assert reqs == ["aiogram>=3.34.0", "httpx>=0.27,<1.0"]
+
+        redirect_nb = {
+            "nbformat": 4,
+            "nbformat_minor": 5,
+            "metadata": {},
+            "cells": [
+                {"cell_type": "code", "source": "%pip install aiogram > /tmp/out\n%pip install foo>/tmp/out\n%pip install foo>>/tmp/out\n"},
+            ],
+        }
+        redirect_report = scan_notebook(redirect_nb)
+        assert redirect_report.summary[Severity.CRITICAL.value] >= 1
+        assert "pip_shell_injection" in {f.rule_id for f in redirect_report.findings}
+        redirect_extracted = extract_notebook_cells(redirect_nb)
+        assert redirect_extracted.pip_packages == []
+        assert len(redirect_extracted.rejected_magics) == 3
 
 
 class TestSSRFProtection:

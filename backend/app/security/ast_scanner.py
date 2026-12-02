@@ -52,7 +52,8 @@ _SENSITIVE_PATH_PATTERNS = (
     ".aws/credentials",
 )
 
-_SHELL_INJECTION_TOKENS = (";", "&&", "||", "|", "`", "$(", ">", "<", "\n", "\r")
+_SHELL_INJECTION_TOKENS = (";", "&&", "||", "|", "`", "$(", ">>", "<<", "\n", "\r")
+_SHELL_REDIRECT_RE = re.compile(r"(?:^|\s)[><]")
 _UNSAFE_PIP_FLAGS = ("--index-url", "-i", "--extra-index-url", "--find-links", "-f", "--trusted-host")
 _DANGEROUS_CELL_MAGICS = ("%%bash", "%%sh", "%%script", "%%system", "%%perl", "%%ruby")
 _NETWORK_MODULES = frozenset({"requests", "httpx", "urllib", "urllib.request", "aiohttp", "socket", "http.client"})
@@ -99,7 +100,7 @@ def _cell_source_text(source: Any) -> str:
 def _scan_pip_magic(line: str, *, cell_index: int, line_no: int) -> list[ASTFinding]:
     findings: list[ASTFinding] = []
     stripped = line.strip()
-    if any(tok in stripped for tok in _SHELL_INJECTION_TOKENS):
+    if any(tok in stripped for tok in _SHELL_INJECTION_TOKENS) or _SHELL_REDIRECT_RE.search(stripped):
         findings.append(
             ASTFinding(
                 rule_id="pip_shell_injection",
