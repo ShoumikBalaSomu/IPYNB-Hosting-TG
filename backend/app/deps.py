@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import Depends, Header, HTTPException, Request, WebSocket, status
 from sqlalchemy import select
@@ -180,19 +181,48 @@ async def require_federation_or_admin(
 FederationAuthDep = Annotated[str, Depends(require_federation_or_admin)]
 
 
-def is_allowed_ws_origin(origin: str | None, allowed_origins: list[str]) -> bool:
-    """Block Cross-Site WebSocket Hijacking (CSWSH) when a browser Origin header is present."""
+def is_allowed_ws_origin(
+    origin: str | None,
+    allowed_origins: list[str],
+    *,
+    same_origin: str | None = None,
+) -> bool:
+    """Allow non-browser clients, explicit allowlisted origins, or strictly same-origin requests."""
     if not origin:
         return True
     normalized = origin.strip().rstrip("/").lower()
+    if same_origin and normalized == same_origin.strip().rstrip("/").lower():
+        return True
     allowed = {o.strip().rstrip("/").lower() for o in allowed_origins if o.strip()}
     return normalized in allowed
 
 
+def _resolve_ws_same_origin(websocket: WebSocket, *, trust_proxy: bool) -> str | None:
+    raw_host = (
+        websocket.headers.get("x-forwarded-host") if trust_proxy else None
+    ) or websocket.headers.get("host")
+    if not raw_host:
+        return None
+    host = raw_host.split(",", 1)[0].strip().lower()
+    if not host or any(ch.isspace() for ch in host):
+        return None
+
+    raw_proto = (
+        websocket.headers.get("x-forwarded-proto") if trust_proxy else None
+    ) or websocket.url.scheme
+    proto = raw_proto.split(",", 1)[0].strip().lower() if raw_proto else "http"
+    http_scheme = "https" if proto in {"https", "wss"} else "http"
+    parsed = urlsplit(f"{http_scheme}://{host}")
+    if not parsed.netloc:
+        return None
+    return f"{http_scheme}://{parsed.netloc}".lower()
+
+
 async def authenticate_websocket(websocket: WebSocket, runtime: RuntimeDep) -> TokenClaims | None:
-    """Verify WebSocket Origin allowlist and JWT credentials from cookie, header, or `?token=`."""
+    """Verify WebSocket Origin allowlist (or same-origin Host) and JWT credentials."""
     origin = websocket.headers.get("origin")
-    if not is_allowed_ws_origin(origin, runtime.settings.cors_origins):
+    same_origin = _resolve_ws_same_origin(websocket, trust_proxy=runtime.settings.trust_proxy)
+    if not is_allowed_ws_origin(origin, runtime.settings.cors_origins, same_origin=same_origin):
         return None
 
     token: str | None = None

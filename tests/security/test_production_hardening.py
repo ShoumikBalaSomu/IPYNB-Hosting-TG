@@ -46,3 +46,19 @@ def test_websocket_origin_allowlist_blocks_cswsh() -> None:
     assert is_allowed_ws_origin("http://localhost:5173/", allowed) is True
     assert is_allowed_ws_origin(None, allowed) is True  # CLI/non-browser client
     assert is_allowed_ws_origin("https://evil.example.net", allowed) is False
+    assert (
+        is_allowed_ws_origin(
+            "https://my-app.clawcloudrun.com",
+            allowed,
+            same_origin="https://my-app.clawcloudrun.com",
+        )
+        is True
+    )
+    assert (
+        is_allowed_ws_origin(
+            "https://evil.example.net",
+            allowed,
+            same_origin="https://my-app.clawcloudrun.com",
+        )
+        is False
+    )
