@@ -1,73 +1,51 @@
-# Dependencies
-node_modules/
-.pnp/
-.pnp.js
-
-# Build Outputs
-dist/
-release/
-dist-test/
-build/
-.next/
-out/
-*.tsbuildinfo
-
-# Cloudflare & Wrangler
-.wrangler/
-.mf/
+# Environment files & secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+*.pem
+*.key
+*.cert
 
 # Python & Virtual Environments
+.venv/
+venv/
+env/
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
-env/
-venv/
-.venv/
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-
-# Testing & Coverage
-coverage/
-.nyc_output/
 .pytest_cache/
-htmlcov/
 .coverage
 .coverage.*
+htmlcov/
+*.egg-info/
+dist/
+build/
 
-# Environment variables & secrets (CRITICAL INVARIANT)
-.env
-.env.*
-.dev.vars
-*.pem
-*.key
-*.cert
-kaggle.json
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+coverage/
 
-# IDE & OS
+# Databases, runtime workspaces, logs, & archives
+*.db
+*.sqlite*
+*.log
+*.zip
+workspaces/
+
+# Handoff & local agent hooks
+HANDOFF_REPORT.md
+.agents/
+
+# OS & Editor files
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
 *.swp
 *.swo
-
-# Local runtime data
-local_storage/
-*.sqlite3
-*.db
-release-distribution/

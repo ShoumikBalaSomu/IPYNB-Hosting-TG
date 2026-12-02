@@ -1,0 +1,81 @@
+# Azure Container Apps Deployment Manifest — Federated Standby Worker Node
+# Free grant: 180,000 vCPU-seconds, 360,000 GiB-seconds, and 2M requests/month.
+# Deploy with:
+#   az containerapp create --name ipynb-worker-standby --resource-group <RG> \
+#     --environment <ENV> --yaml infra/free-tier/azure-containerapp.yaml
+# Set secret values via Azure CLI/Key Vault (never commit real tokens here).
+location: eastus
+properties:
+  configuration:
+    activeRevisionsMode: Single
+    ingress:
+      external: true
+      targetPort: 8080
+      transport: auto
+      allowInsecure: false
+    secrets:
+      - name: control-plane-url
+        value: "<REPLACE_WITH_HTTPS_CONTROL_PLANE_URL>"
+      - name: federation-token
+        value: "<REPLACE_WITH_FEDERATION_TOKEN>"
+  template:
+    scale:
+      minReplicas: 0
+      maxReplicas: 2
+      rules:
+        - name: http-wake
+          http:
+            metadata:
+              concurrentRequests: "10"
+    containers:
+      - name: ipynb-worker
+        image: ghcr.io/REPLACE_ORG/ipynb-host-worker:latest
+        resources:
+          cpu: 0.25
+          memory: 0.5Gi
+        env:
+          - name: APP_ENV
+            value: production
+          - name: PORT
+            value: "8080"
+          - name: NODE_HEALTH_PORT
+            value: "8080"
+          - name: NODE_PROVIDER
+            value: azure-containerapps
+          - name: NODE_REGION
+            value: eastus
+          - name: NODE_NAME
+            value: azure-standby-1
+          - name: NODE_MAX_BOTS
+            value: "3"
+          - name: NODE_HEARTBEAT_INTERVAL_SECONDS
+            value: "5"
+          - name: NODE_POLL_INTERVAL_SECONDS
+            value: "2"
+          - name: SANDBOX_MODE
+            value: subprocess
+          - name: SANDBOX_MAX_MEMORY_MB
+            value: "384"
+          - name: SANDBOX_MAX_PIDS
+            value: "32"
+          - name: WORKSPACES_DIR
+            value: /tmp/workspaces
+          - name: CONTROL_PLANE_URL
+            secretRef: control-plane-url
+          - name: FEDERATION_TOKEN
+            secretRef: federation-token
+        probes:
+          - type: Startup
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 6
+          - type: Liveness
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3

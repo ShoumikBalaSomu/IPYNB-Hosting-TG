@@ -1,0 +1,234 @@
+# Full local production-hardened stack for IPYNB Hosting Server:
+#   Postgres 16 + Redis 7 + FastAPI Control Plane + Federated Worker + Nginx SPA
+#
+# Usage from repository root:
+#   docker compose -f infra/docker-compose.yml config
+#   docker compose -f infra/docker-compose.yml up --build
+#
+# All secrets are read from environment or ../.env with non-production local
+# placeholder defaults so zero real credentials live in this file.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    user: "70:70"
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ipynb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme-local-dev-pg}
+      POSTGRES_DB: ${POSTGRES_DB:-ipynb_host}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    tmpfs:
+      - /var/run/postgresql:rw,noexec,nosuid,uid=70,gid=70,mode=0775,size=64m
+      - /tmp:rw,noexec,nosuid,uid=70,gid=70,mode=1777,size=64m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+          pids: 128
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ipynb} -d ${POSTGRES_DB:-ipynb_host}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    networks:
+      - backend-net
+
+  redis:
+    image: redis:7-alpine
+    user: "999:1000"
+    command: ["redis-server", "--appendonly", "yes", "--dir", "/data", "--loglevel", "warning"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,uid=999,gid=1000,mode=1777,size=32m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+          pids: 64
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend-net
+
+  backend:
+    build:
+      context: ..
+      dockerfile: infra/docker/backend.Dockerfile
+    image: ipynb-host-backend:local
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      HOST: 0.0.0.0
+      PORT: 8000
+      DATABASE_URL: ${COMPOSE_DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-ipynb}:${POSTGRES_PASSWORD:-changeme-local-dev-pg}@postgres:5432/${POSTGRES_DB:-ipynb_host}}
+      REDIS_URL: ${COMPOSE_REDIS_URL:-redis://redis:6379/0}
+      JWT_SECRET: ${JWT_SECRET:-changeme-local-dev-jwt-secret-minimum-32-chars}
+      MASTER_KEY: ${MASTER_KEY:-changeme-local-dev-master-key-minimum-32-chars}
+      FEDERATION_TOKEN: ${FEDERATION_TOKEN:-changeme-local-dev-federation-token-32c}
+      TOTP_ISSUER: ${TOTP_ISSUER:-IPYNB-Hosting-Server}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,http://127.0.0.1:5173}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ENABLE_HSTS: ${ENABLE_HSTS:-false}
+      SANDBOX_MODE: ${SANDBOX_MODE:-subprocess}
+      SANDBOX_MAX_MEMORY_MB: ${SANDBOX_MAX_MEMORY_MB:-512}
+      SANDBOX_MAX_CPU_SECONDS: ${SANDBOX_MAX_CPU_SECONDS:-0}
+      SANDBOX_MAX_PIDS: ${SANDBOX_MAX_PIDS:-64}
+      SANDBOX_MAX_FILE_SIZE_MB: ${SANDBOX_MAX_FILE_SIZE_MB:-64}
+      SANDBOX_NETWORK_NONE: ${SANDBOX_NETWORK_NONE:-false}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-ipynb-sandbox-runner:1.0.0}
+      DATA_DIR: /app/data
+      WORKSPACES_DIR: /app/workspaces
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - backend_data:/app/data
+    tmpfs:
+      - /app/workspaces:rw,nosuid,uid=65532,gid=65532,mode=0750,size=512m
+      - /tmp:rw,noexec,nosuid,uid=65532,gid=65532,mode=1777,size=256m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1024M
+          pids: 256
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - frontend-net
+      - backend-net
+
+  worker:
+    build:
+      context: ..
+      dockerfile: infra/docker/worker.Dockerfile
+    image: ipynb-host-worker:local
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      CONTROL_PLANE_URL: http://backend:8000
+      FEDERATION_TOKEN: ${FEDERATION_TOKEN:-changeme-local-dev-federation-token-32c}
+      NODE_NAME: ${NODE_NAME:-compose-worker-1}
+      NODE_REGION: ${NODE_REGION:-local-docker}
+      NODE_PROVIDER: ${NODE_PROVIDER:-docker-compose}
+      NODE_MAX_BOTS: ${NODE_MAX_BOTS:-10}
+      NODE_HEALTH_PORT: 8080
+      NODE_HEARTBEAT_INTERVAL_SECONDS: ${NODE_HEARTBEAT_INTERVAL_SECONDS:-5}
+      NODE_POLL_INTERVAL_SECONDS: ${NODE_POLL_INTERVAL_SECONDS:-2}
+      SANDBOX_MODE: ${SANDBOX_MODE:-subprocess}
+      SANDBOX_MAX_MEMORY_MB: ${SANDBOX_MAX_MEMORY_MB:-512}
+      SANDBOX_MAX_PIDS: ${SANDBOX_MAX_PIDS:-64}
+      WORKSPACES_DIR: /app/workspaces
+    tmpfs:
+      - /app/workspaces:rw,nosuid,uid=65532,gid=65532,mode=0750,size=512m
+      - /tmp:rw,noexec,nosuid,uid=65532,gid=65532,mode=1777,size=256m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1024M
+          pids: 256
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - backend-net
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: infra/docker/frontend.Dockerfile
+    image: ipynb-host-frontend:local
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
+    tmpfs:
+      - /var/cache/nginx:rw,noexec,nosuid,uid=101,gid=101,size=64m
+      - /var/run:rw,noexec,nosuid,uid=101,gid=101,size=16m
+      - /tmp:rw,noexec,nosuid,uid=101,gid=101,size=32m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+          pids: 64
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    networks:
+      - frontend-net
+
+networks:
+  frontend-net:
+    driver: bridge
+  backend-net:
+    driver: bridge
+
+volumes:
+  pgdata:
+  redisdata:
+  backend_data:

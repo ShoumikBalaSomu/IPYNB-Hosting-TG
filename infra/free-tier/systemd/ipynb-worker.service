@@ -1,0 +1,51 @@
+[Unit]
+Description=IPYNB Hosting Server — Federated Worker Node Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ipynb
+Group=ipynb
+WorkingDirectory=/opt/ipynb-hosting-server
+EnvironmentFile=/etc/ipynb-worker/worker.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/opt/ipynb-hosting-server
+ExecStart=/opt/ipynb-hosting-server/.venv/bin/python -m worker.node_agent
+
+# Graceful stop so running notebook bots receive SIGTERM before timeout.
+TimeoutStopSec=30s
+KillMode=mixed
+KillSignal=SIGTERM
+
+# Automatic restart with bounded failure window.
+Restart=always
+RestartSec=5s
+StartLimitIntervalSec=120
+StartLimitBurst=10
+
+# Resource bounds compatible with both 24 GB A1.Flex ARM and 1 GB E2.1.Micro AMD VMs.
+MemoryHigh=80%
+MemoryMax=90%
+TasksMax=512
+LimitNOFILE=65536
+
+# Systemd sandboxing & privilege minimization.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/opt/ipynb-hosting-server/workspaces /opt/ipynb-hosting-server/data
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ipynb-worker
+
+[Install]
+WantedBy=multi-user.target

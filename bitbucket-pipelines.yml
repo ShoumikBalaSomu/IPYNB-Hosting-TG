@@ -1,33 +1,94 @@
-image: node:22
+definitions:
+  caches:
+    pip-deps: ~/.cache/pip
+    npm-deps: frontend/.npm
 
 pipelines:
   default:
     - parallel:
         - step:
-            name: Node Tests & Typecheck
-            caches:
-              - node
+            name: Secret Scan & Infra Validation
+            image: python:3.12-slim-bookworm
             script:
-              - npm ci
-              - npm run --workspace=packages/shared typecheck
-              - npm run --workspace=apps/worker typecheck
-              - npm test
-        - step:
-            name: Python CLI & Local Server Tests
-            image: python:3.11-slim
-            script:
-              - apt-get update && apt-get install -y --no-install-recommends git gcc libffi-dev && rm -rf /var/lib/apt/lists/*
-              - python -m pip install --upgrade pip
-              - pip install -e ./packages/cli[test] pytest pytest-asyncio fastapi httpx uvicorn cryptography
-              - pytest packages/cli/tests apps/local-server/tests
-        - step:
-            name: Secret Hygiene Scan
-            image: alpine:latest
-            script:
-              - apk add --no-cache grep git
+              - pip install --no-cache-dir pyyaml
+              - python3 scripts/secret_scan.py --all-files
+              - bash -n scripts/setup_multi_remotes.sh
+              - bash -n scripts/push_all_remotes.sh
+              - bash -n infra/free-tier/oracle-vm-bootstrap.sh
               - |
-                if git grep -E '(ghp_[a-zA-Z0-9]{36}|glpat-[a-zA-Z0-9_\-\.]{20,}|[0-9]{8,10}:[a-zA-Z0-9_-]{35})'; then
-                  echo "FAIL: Disallowed secret token detected."
-                  exit 1
-                fi
-                echo "Secret scan passed."
+                python3 -c '
+                import pathlib, yaml
+                for path in [
+                    ".github/workflows/ci.yml",
+                    ".gitlab-ci.yml",
+                    "bitbucket-pipelines.yml",
+                    *sorted(str(p) for p in pathlib.Path("infra").rglob("*.yml")),
+                    *sorted(str(p) for p in pathlib.Path("infra").rglob("*.yaml")),
+                ]:
+                    with open(path, "r", encoding="utf-8") as fh:
+                        yaml.safe_load(fh)
+                    print(f"YAML OK: {path}")
+                '
+
+        - step:
+            name: Backend Pytest & Bandit
+            image: python:3.12-slim-bookworm
+            caches:
+              - pip-deps
+            script:
+              - export APP_ENV=test
+              - python -m pip install --upgrade pip
+              - pip install -r backend/requirements.txt -r worker/requirements.txt
+              - pip install pytest pytest-asyncio bandit
+              - bandit -r backend worker -ll
+              - PYTHONPATH=. pytest -o asyncio_mode=auto tests/security tests/backend
+
+        - step:
+            name: Frontend Typecheck, Lint, Test & Build
+            image: node:22-alpine
+            caches:
+              - npm-deps
+            script:
+              - cd frontend
+              - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+              - npm run typecheck
+              - npm run lint
+              - npm test
+              - npm run build
+
+  pull-requests:
+    "**":
+      - parallel:
+          - step:
+              name: Secret Scan & Infra Validation
+              image: python:3.12-slim-bookworm
+              script:
+                - pip install --no-cache-dir pyyaml
+                - python3 scripts/secret_scan.py --all-files
+                - bash -n scripts/setup_multi_remotes.sh
+                - bash -n scripts/push_all_remotes.sh
+                - bash -n infra/free-tier/oracle-vm-bootstrap.sh
+          - step:
+              name: Backend Pytest & Bandit
+              image: python:3.12-slim-bookworm
+              caches:
+                - pip-deps
+              script:
+                - export APP_ENV=test
+                - python -m pip install --upgrade pip
+                - pip install -r backend/requirements.txt -r worker/requirements.txt
+                - pip install pytest pytest-asyncio bandit
+                - bandit -r backend worker -ll
+                - PYTHONPATH=. pytest -o asyncio_mode=auto tests/security tests/backend
+          - step:
+              name: Frontend Typecheck, Lint, Test & Build
+              image: node:22-alpine
+              caches:
+                - npm-deps
+              script:
+                - cd frontend
+                - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+                - npm run typecheck
+                - npm run lint
+                - npm test
+                - npm run build

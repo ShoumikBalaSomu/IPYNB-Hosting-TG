@@ -1,0 +1,124 @@
+"""HTTP security headers ASGI middleware and strict CORS allowlist builder."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel
+
+DEFAULT_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self' data:; "
+    "connect-src 'self' ws: wss:; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "object-src 'none'"
+)
+
+
+class SecurityHeadersConfig(BaseModel):
+    """Hardened HTTP response headers policy."""
+
+    csp: str = DEFAULT_CSP
+    enable_hsts: bool = True
+    hsts: str = "max-age=31536000; includeSubDomains"
+    x_content_type_options: str = "nosniff"
+    x_frame_options: str = "DENY"
+    referrer_policy: str = "strict-origin-when-cross-origin"
+    permissions_policy: str = "camera=(), microphone=(), geolocation=(), payment=()"
+    cross_origin_opener_policy: str = "same-origin"
+
+    def header_pairs(self) -> list[tuple[bytes, bytes]]:
+        """Render configured security headers as ASGI byte pairs."""
+        pairs: list[tuple[bytes, bytes]] = [
+            (b"content-security-policy", self.csp.encode("latin-1")),
+            (b"x-content-type-options", self.x_content_type_options.encode("latin-1")),
+            (b"x-frame-options", self.x_frame_options.encode("latin-1")),
+            (b"referrer-policy", self.referrer_policy.encode("latin-1")),
+            (b"permissions-policy", self.permissions_policy.encode("latin-1")),
+            (b"cross-origin-opener-policy", self.cross_origin_opener_policy.encode("latin-1")),
+        ]
+        if self.enable_hsts:
+            pairs.append((b"strict-transport-security", self.hsts.encode("latin-1")))
+        return pairs
+
+
+class SecurityHeadersMiddleware:
+    """Pure ASGI middleware appending hardened security headers to every HTTP response."""
+
+    def __init__(
+        self,
+        app: Any,
+        config: SecurityHeadersConfig | None = None,
+    ) -> None:
+        self.app = app
+        self.config = config or SecurityHeadersConfig()
+        self._encoded_headers = self.config.header_pairs()
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: dict[str, Any]) -> None:
+            if message.get("type") == "http.response.start":
+                raw_headers = list(message.get("headers", []))
+                existing_names = {k.lower() for k, _ in raw_headers}
+                for key_bytes, val_bytes in self._encoded_headers:
+                    if key_bytes not in existing_names:
+                        raw_headers.append((key_bytes, val_bytes))
+                message = {**message, "headers": raw_headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+def build_cors_config(
+    allowed_origins: Sequence[str],
+    *,
+    allow_credentials: bool = True,
+    allow_methods: Sequence[str] = ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"),
+    allow_headers: Sequence[str] = (
+        "Authorization",
+        "Content-Type",
+        "X-CSRF-Token",
+        "X-Federation-Token",
+        "X-Requested-With",
+    ),
+    expose_headers: Sequence[str] = ("X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After"),
+    max_age: int = 600,
+) -> dict[str, Any]:
+    """Validate an explicit CORS origin allowlist and return FastAPI CORSMiddleware kwargs."""
+    cleaned: list[str] = []
+    for raw_origin in allowed_origins:
+        origin = raw_origin.strip().rstrip("/")
+        if not origin:
+            continue
+        if origin == "*":
+            if allow_credentials:
+                raise ValueError("Wildcard CORS origin '*' cannot be combined with allow_credentials=True.")
+            cleaned.append(origin)
+            continue
+        parsed = urlsplit(origin)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError(f"Invalid CORS origin {raw_origin!r}: must be http(s)://host[:port].")
+        if parsed.path not in ("", "/") or parsed.query or parsed.fragment or "*" in parsed.netloc:
+            raise ValueError(f"CORS origin {raw_origin!r} must not include path, query, fragment, or wildcards.")
+        normalized = f"{parsed.scheme}://{parsed.netloc}"
+        if normalized not in cleaned:
+            cleaned.append(normalized)
+
+    return {
+        "allow_origins": cleaned,
+        "allow_credentials": allow_credentials,
+        "allow_methods": list(allow_methods),
+        "allow_headers": list(allow_headers),
+        "expose_headers": list(expose_headers),
+        "max_age": max_age,
+    }

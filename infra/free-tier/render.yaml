@@ -1,0 +1,42 @@
+# Render Free Tier Blueprint — Federated Standby Worker Node
+# Note: Render's free tier supports Web Services (not Background Workers) and
+# spins down after 15 minutes of inbound HTTP inactivity. Our worker exposes
+# GET /health on $PORT so Render routes health checks cleanly and standby nodes
+# wake on ping/failover.
+services:
+  - type: web
+    name: ipynb-worker-render-standby
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./infra/docker/worker.Dockerfile
+    dockerContext: .
+    autoDeploy: false
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: NODE_PROVIDER
+        value: render
+      - key: NODE_REGION
+        value: oregon
+      - key: NODE_NAME
+        value: render-standby-1
+      - key: NODE_MAX_BOTS
+        value: "3"
+      - key: NODE_HEARTBEAT_INTERVAL_SECONDS
+        value: "5"
+      - key: NODE_POLL_INTERVAL_SECONDS
+        value: "2"
+      - key: SANDBOX_MODE
+        value: subprocess
+      - key: SANDBOX_MAX_MEMORY_MB
+        value: "384"
+      - key: SANDBOX_MAX_PIDS
+        value: "32"
+      - key: WORKSPACES_DIR
+        value: /app/workspaces
+      - key: CONTROL_PLANE_URL
+        sync: false
+      - key: FEDERATION_TOKEN
+        sync: false

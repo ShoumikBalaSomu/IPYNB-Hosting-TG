@@ -1,0 +1,60 @@
+# Koyeb Free Tier Service Specification — Federated Standby Worker Node
+# Deploy via Koyeb CLI or Git integration after configuring Koyeb Secrets
+# (`control-plane-url` and `federation-token`) in the Koyeb dashboard/CLI.
+name: ipynb-worker-koyeb-standby
+type: web
+docker:
+  dockerfile: infra/docker/worker.Dockerfile
+  target: runtime
+instance_types:
+  - type: free
+regions:
+  - was
+scalings:
+  - min: 1
+    max: 1
+ports:
+  - port: 8080
+    protocol: http
+routes:
+  - path: /
+    port: 8080
+health_checks:
+  - http:
+      port: 8080
+      path: /health
+      grace_period: 30
+      interval: 30
+      restart_limit: 3
+      timeout: 5
+env:
+  - key: APP_ENV
+    value: production
+  - key: PORT
+    value: "8080"
+  - key: NODE_HEALTH_PORT
+    value: "8080"
+  - key: NODE_PROVIDER
+    value: koyeb
+  - key: NODE_REGION
+    value: us-east-was
+  - key: NODE_NAME
+    value: koyeb-standby-1
+  - key: NODE_MAX_BOTS
+    value: "3"
+  - key: NODE_HEARTBEAT_INTERVAL_SECONDS
+    value: "5"
+  - key: NODE_POLL_INTERVAL_SECONDS
+    value: "2"
+  - key: SANDBOX_MODE
+    value: subprocess
+  - key: SANDBOX_MAX_MEMORY_MB
+    value: "384"
+  - key: SANDBOX_MAX_PIDS
+    value: "32"
+  - key: WORKSPACES_DIR
+    value: /app/workspaces
+  - key: CONTROL_PLANE_URL
+    secret: control-plane-url
+  - key: FEDERATION_TOKEN
+    secret: federation-token

@@ -1,0 +1,83 @@
+# Google Cloud Run Service Manifest (Knative Serving v1) — Standby Worker Node
+# Always Free tier: 2M requests, 360k GB-seconds, 180k vCPU-seconds / month.
+# Uses minScale: 0 + cpu-throttling: true so idle periods incur zero charges.
+# Before applying with `gcloud run services replace`, replace IMAGE_PLACEHOLDER
+# with your Artifact Registry image URI and create the Secret Manager secrets:
+#   ipynb-control-plane-url, ipynb-federation-token
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: ipynb-worker-standby
+  labels:
+    cloud.googleapis.com/location: us-central1
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "2"
+        run.googleapis.com/cpu-throttling: "true"
+        run.googleapis.com/startup-cpu-boost: "true"
+    spec:
+      containerConcurrency: 20
+      timeoutSeconds: 300
+      containers:
+        - image: REGION-docker.pkg.dev/PROJECT_ID/ipynb-hosting/worker:TAG
+          ports:
+            - name: http1
+              containerPort: 8080
+          resources:
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+          env:
+            - name: APP_ENV
+              value: production
+            - name: NODE_HEALTH_PORT
+              value: "8080"
+            - name: NODE_PROVIDER
+              value: cloudrun
+            - name: NODE_REGION
+              value: us-central1
+            - name: NODE_NAME
+              value: cloudrun-standby-1
+            - name: NODE_MAX_BOTS
+              value: "3"
+            - name: NODE_HEARTBEAT_INTERVAL_SECONDS
+              value: "5"
+            - name: NODE_POLL_INTERVAL_SECONDS
+              value: "2"
+            - name: SANDBOX_MODE
+              value: subprocess
+            - name: SANDBOX_MAX_MEMORY_MB
+              value: "384"
+            - name: SANDBOX_MAX_PIDS
+              value: "32"
+            - name: WORKSPACES_DIR
+              value: /tmp/workspaces
+            - name: CONTROL_PLANE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: ipynb-control-plane-url
+                  key: latest
+            - name: FEDERATION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: ipynb-federation-token
+                  key: latest
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
