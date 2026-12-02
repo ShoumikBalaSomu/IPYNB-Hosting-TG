@@ -33,6 +33,8 @@ from .headers import (
     SecurityHeadersConfig,
     SecurityHeadersMiddleware,
     build_cors_config,
+    build_security_headers_config,
+    parse_embed_origins,
 )
 from .jwt_auth import (
     DEFAULT_ACCESS_COOKIE,
@@ -208,6 +210,8 @@ __all__ = [
     "SecurityHeadersConfig",
     "SecurityHeadersMiddleware",
     "build_cors_config",
+    "build_security_headers_config",
+    "parse_embed_origins",
     # rate_limit
     "RateLimitRule",
     "RateLimitDecision",

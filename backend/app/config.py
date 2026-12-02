@@ -12,6 +12,8 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from .security.headers import parse_embed_origins
+
 logger = logging.getLogger(__name__)
 
 # Process-stable ephemeral dev/test secrets so multiple Settings loads in the
@@ -61,6 +63,8 @@ class Settings(BaseSettings):
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     trust_proxy: bool = False
     enable_hsts: bool = False
+    allow_embed_origins: str = ""
+    serve_static_dir: Path | None = None
 
     # Execution & Sandbox
     runtime_engine: Literal["auto", "ast_runner", "jupyter_kernel"] = "auto"
@@ -104,6 +108,20 @@ class Settings(BaseSettings):
             return [str(item).strip() for item in value if str(item).strip()]
         return ["http://localhost:5173", "http://127.0.0.1:5173"]
 
+    @field_validator("serve_static_dir", mode="before")
+    @classmethod
+    def _parse_serve_static_dir(cls, value: Any) -> Path | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return None
+            return Path(stripped)
+        if isinstance(value, Path):
+            return value
+        return Path(str(value))
+
     @model_validator(mode="after")
     def _validate_and_fill_secrets(self) -> "Settings":
         if self.app_env == "production":
@@ -129,8 +147,13 @@ class Settings(BaseSettings):
         if self.cookie_samesite == "none" and not self.cookie_secure:
             raise ValueError("COOKIE_SAMESITE='none' requires COOKIE_SECURE=true.")
 
+        if self.allow_embed_origins.strip():
+            parse_embed_origins(self.allow_embed_origins)
+
         self.data_dir = Path(self.data_dir).resolve()
         self.workspaces_dir = Path(self.workspaces_dir).resolve()
+        if self.serve_static_dir is not None:
+            self.serve_static_dir = Path(self.serve_static_dir).expanduser().resolve()
         return self
 
 

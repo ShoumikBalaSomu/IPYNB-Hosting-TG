@@ -25,8 +25,19 @@ import type {
   WebhookResponse,
 } from '../types/api';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
-const WS_BASE = (import.meta.env.VITE_WS_BASE_URL ?? '').replace(/\/$/, '');
+export const SERVER_URL_STORAGE_KEY = 'ipynb_host_server_url';
+
+const ENV_API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
+const ENV_WS_BASE = (import.meta.env.VITE_WS_BASE_URL ?? '').replace(/\/$/, '');
+const REMOTE_STATIC_HOST_SUFFIXES = [
+  '.github.io',
+  '.pages.dev',
+  '.vercel.app',
+  '.netlify.app',
+  '.surge.sh',
+  '.gitlab.io',
+  '.bitbucket.io',
+];
 
 const CSRF_COOKIE_NAME = 'ipynb_csrf_token';
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -86,23 +97,128 @@ export function setUnauthorizedObserver(fn: (() => void) | null): void {
   unauthorizedObserver = fn;
 }
 
-export function buildApiUrl(path: string): string {
-  return `${API_BASE}${path}`;
+export function validateServerUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error('Server URL cannot be empty.');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(
+      'Enter a valid URL such as https://control-plane.onrender.com or http://localhost:8000.',
+    );
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new Error('Server URL must not include embedded credentials.');
+  }
+
+  if (parsed.search || parsed.hash || (parsed.pathname !== '' && parsed.pathname !== '/')) {
+    throw new Error(
+      'Enter only the base server origin (e.g. https://control-plane.onrender.com) without a path, query, or hash.',
+    );
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const isHttps = parsed.protocol === 'https:';
+  const isLocalHttp =
+    parsed.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1');
+
+  if (!isHttps && !isLocalHttp) {
+    throw new Error(
+      'Only https:// URLs (or http://localhost / http://127.0.0.1 for local development) are permitted.',
+    );
+  }
+
+  return parsed.origin;
 }
 
-export function buildWsUrl(path: string): string {
-  if (WS_BASE) {
-    return `${WS_BASE}${path}`;
+export function getStoredServerUrl(): string {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return '';
   }
-  if (API_BASE && (API_BASE.startsWith('http://') || API_BASE.startsWith('https://'))) {
-    const wsOrigin = API_BASE.replace(/^http/, 'ws');
-    return `${wsOrigin}${path}`;
+  try {
+    const raw = window.localStorage.getItem(SERVER_URL_STORAGE_KEY);
+    if (!raw || !raw.trim()) return '';
+    return validateServerUrl(raw);
+  } catch {
+    try {
+      window.localStorage.removeItem(SERVER_URL_STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors in restricted frames.
+    }
+    return '';
+  }
+}
+
+export function setStoredServerUrl(raw: string): string {
+  const trimmed = raw.trim();
+  inMemoryCsrfToken = '';
+  if (!trimmed) {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.removeItem(SERVER_URL_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    return '';
+  }
+
+  const normalized = validateServerUrl(trimmed);
+  if (typeof window !== 'undefined' && window.localStorage) {
+    window.localStorage.setItem(SERVER_URL_STORAGE_KEY, normalized);
+  }
+  return normalized;
+}
+
+export function clearStoredServerUrl(): void {
+  setStoredServerUrl('');
+}
+
+export function getApiBaseUrl(): string {
+  return getStoredServerUrl() || ENV_API_BASE;
+}
+
+export function getWsBaseUrl(): string {
+  const stored = getStoredServerUrl();
+  if (stored) {
+    return stored.startsWith('https://')
+      ? `wss://${stored.slice('https://'.length)}`
+      : `ws://${stored.slice('http://'.length)}`;
+  }
+  if (ENV_WS_BASE) {
+    return ENV_WS_BASE;
+  }
+  if (ENV_API_BASE && (ENV_API_BASE.startsWith('http://') || ENV_API_BASE.startsWith('https://'))) {
+    return ENV_API_BASE.replace(/^http/, 'ws');
   }
   if (typeof window !== 'undefined') {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${window.location.host}${path}`;
+    return `${proto}//${window.location.host}`;
   }
-  return path;
+  return '';
+}
+
+export function isRemoteStaticHost(hostname?: string): boolean {
+  const rawHost =
+    hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '');
+  const normalized = rawHost.trim().toLowerCase();
+  if (!normalized) return false;
+  return REMOTE_STATIC_HOST_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+}
+
+export function buildApiUrl(path: string): string {
+  const base = getApiBaseUrl();
+  return `${base}${path}`;
+}
+
+export function buildWsUrl(path: string): string {
+  const wsBase = getWsBaseUrl();
+  return wsBase ? `${wsBase}${path}` : path;
 }
 
 async function parseErrorResponse(res: Response): Promise<ApiClientError> {

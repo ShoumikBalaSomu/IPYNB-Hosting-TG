@@ -270,7 +270,7 @@ def test_full_stack_live_uvicorn_worker_and_all_features(tmp_path: Path) -> None
             # --- Security Headers & Unauthenticated Guard ---
             health = client.get("/health")
             assert health.status_code == 200
-            assert health.json()["version"] == "2.0.0"
+            assert health.json()["version"] == "2.0.1"
             assert health.headers.get("x-content-type-options") == "nosniff"
             assert health.headers.get("x-frame-options") == "DENY"
             assert "default-src" in (health.headers.get("content-security-policy") or "")

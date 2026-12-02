@@ -275,7 +275,7 @@ def test_bot_access_policy_and_telegram_105_endpoints(
 ) -> None:
     health = client.get("/health")
     assert health.status_code == 200
-    assert health.json()["version"] == "2.0.0"
+    assert health.json()["version"] == "2.0.1"
 
     hdrs, _ = register_and_login_admin(client)
     up = client.post(

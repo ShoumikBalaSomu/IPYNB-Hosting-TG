@@ -1,0 +1,47 @@
+# Render Free Tier Blueprint — All-in-One Control Plane + Embedded Supervisor ($0, No Credit Card)
+# Pairs with GitHub Pages / Cloudflare Pages UI AND/OR renders the bundled React SPA at `/`.
+# Set `DATABASE_URL` (e.g., Neon or Supabase free Postgres) and `CORS_ORIGINS`
+# (e.g., `https://<YOUR_USER>.github.io,https://<YOUR_SERVICE>.onrender.com`) when applying.
+services:
+  - type: web
+    name: ipynb-hosting-control-plane
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./infra/docker/all-in-one.Dockerfile
+    dockerContext: .
+    autoDeploy: false
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: SERVE_STATIC_DIR
+        value: /app/frontend_dist
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: TRUST_PROXY
+        value: "true"
+      - key: ENABLE_HSTS
+        value: "true"
+      - key: SANDBOX_MODE
+        value: subprocess
+      - key: SANDBOX_MAX_MEMORY_MB
+        value: "256"
+      - key: SANDBOX_MAX_PIDS
+        value: "32"
+      - key: DATA_DIR
+        value: /app/data
+      - key: WORKSPACES_DIR
+        value: /app/workspaces
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MASTER_KEY
+        generateValue: true
+      - key: FEDERATION_TOKEN
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

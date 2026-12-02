@@ -30,7 +30,7 @@ class SecurityHeadersConfig(BaseModel):
     enable_hsts: bool = True
     hsts: str = "max-age=31536000; includeSubDomains"
     x_content_type_options: str = "nosniff"
-    x_frame_options: str = "DENY"
+    x_frame_options: str | None = "DENY"
     referrer_policy: str = "strict-origin-when-cross-origin"
     permissions_policy: str = "camera=(), microphone=(), geolocation=(), payment=()"
     cross_origin_opener_policy: str = "same-origin"
@@ -40,14 +40,62 @@ class SecurityHeadersConfig(BaseModel):
         pairs: list[tuple[bytes, bytes]] = [
             (b"content-security-policy", self.csp.encode("latin-1")),
             (b"x-content-type-options", self.x_content_type_options.encode("latin-1")),
-            (b"x-frame-options", self.x_frame_options.encode("latin-1")),
             (b"referrer-policy", self.referrer_policy.encode("latin-1")),
             (b"permissions-policy", self.permissions_policy.encode("latin-1")),
             (b"cross-origin-opener-policy", self.cross_origin_opener_policy.encode("latin-1")),
         ]
+        if self.x_frame_options:
+            pairs.append((b"x-frame-options", self.x_frame_options.encode("latin-1")))
         if self.enable_hsts:
             pairs.append((b"strict-transport-security", self.hsts.encode("latin-1")))
         return pairs
+
+
+def parse_embed_origins(raw_origins: str | Sequence[str]) -> list[str]:
+    """Parse and strictly validate space-separated iframe embed origins for CSP frame-ancestors."""
+    tokens = raw_origins.split() if isinstance(raw_origins, str) else list(raw_origins)
+    cleaned: list[str] = []
+    for raw_token in tokens:
+        origin = raw_token.strip().rstrip("/")
+        if not origin:
+            continue
+        if any(ch in origin for ch in (";", ",", "*", "@")) or any(ch.isspace() for ch in origin):
+            raise ValueError(
+                f"Invalid ALLOW_EMBED_ORIGINS entry {raw_token!r}: must be an exact http(s)://host[:port] origin."
+            )
+        parsed = urlsplit(origin)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc or not parsed.hostname:
+            raise ValueError(
+                f"Invalid ALLOW_EMBED_ORIGINS entry {raw_token!r}: must be http(s)://host[:port]."
+            )
+        if parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+            raise ValueError(
+                f"ALLOW_EMBED_ORIGINS entry {raw_token!r} must not contain credentials, path, query, or fragment."
+            )
+        # Validate port range/syntax if present
+        _ = parsed.port
+        normalized = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+        if normalized not in cleaned:
+            cleaned.append(normalized)
+    return cleaned
+
+
+def build_security_headers_config(
+    *,
+    enable_hsts: bool = True,
+    allow_embed_origins: str | Sequence[str] = "",
+) -> SecurityHeadersConfig:
+    """Build SecurityHeadersConfig, keeping DENY/frame-ancestors 'none' unless embed origins are explicitly set."""
+    origins = parse_embed_origins(allow_embed_origins)
+    if not origins:
+        return SecurityHeadersConfig(enable_hsts=enable_hsts)
+    frame_ancestors = f"frame-ancestors 'self' {' '.join(origins)}"
+    csp = DEFAULT_CSP.replace("frame-ancestors 'none'", frame_ancestors, 1)
+    return SecurityHeadersConfig(
+        csp=csp,
+        enable_hsts=enable_hsts,
+        x_frame_options=None,
+    )
 
 
 class SecurityHeadersMiddleware:

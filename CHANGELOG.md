@@ -2,6 +2,16 @@
 
 All notable changes to **IPYNB Hosting Server** are documented in this file.
 
+## [2.0.1] - 2026-12-02
+
+### Added
+- **100% No-Credit-Card $0 Cloud Stack (`infra/`, `.github/workflows/pages.yml`, `docs/DEPLOYMENT_FREE_TIER.md`, `README.md`)**:
+  - **Hugging Face Spaces 16 GB Free Docker Space**: Added `infra/docker/all-in-one.Dockerfile` (multi-stage `node:22-alpine` + `python:3.12-slim-bookworm`, non-root `USER 1000:1000` combining Vite SPA + FastAPI control plane + embedded supervisor) and `infra/free-tier/huggingface-spaces/{Dockerfile,entrypoint.sh,README.md}` (`sdk: docker`, `app_port: 7860`, automatic `0600` runtime secret initialization under `/tmp/ipynb_data/.runtime_secrets` or `/data/.runtime_secrets` when HF Space Secrets are unset, plus `SPACE_HOST` CORS/CSWSH origin auto-registration).
+  - **Render Free Control Plane Blueprint**: Added `infra/free-tier/render-control-plane.yaml` (`plan: free`, `all-in-one.Dockerfile`, `/api/health` probe, `generateValue: true` secrets, `SERVE_STATIC_DIR=/app/frontend_dist`, cross-origin cookie/proxy defaults, and optional Neon/Supabase `DATABASE_URL`).
+  - **GitHub Pages SPA Workflow & Runtime Backend Connector**: Added `.github/workflows/pages.yml` (`actions/configure-pages@v5`, `upload-pages-artifact@v3`, `deploy-pages@v4`), configurable `VITE_BASE_PATH` defaulting to `./` in `frontend/vite.config.ts`, and validated runtime `localStorage` (`ipynb_host_server_url`) backend override with a collapsible **"Connect Remote Backend URL"** panel in `frontend/src/api/client.ts` and `frontend/src/components/AuthView.tsx` (enabling zero-rebuild connection to Render, HF Spaces, or Cloudflare Quick Tunnel backends).
+  - **Fast Static SPA Hosting Mode in FastAPI (`backend/app/config.py`, `backend/app/main.py`, `backend/app/security/headers.py`)**: Added `SERVE_STATIC_DIR` (`_SPARoute` catch-all preserving `/api`, `/ws`, and `/health` JSON 404 isolation while blocking `..`/dotfile/backslash/symlink traversal via `is_relative_to()`) and `ALLOW_EMBED_ORIGINS` (`parse_embed_origins` / `build_security_headers_config` emitting validated `frame-ancestors` for iframe embeds while preserving strict `X-Frame-Options: DENY` and `frame-ancestors 'none'` by default).
+  - **Zero-Card Documentation**: Added **"Credit Card Required?"** comparison matrices and copy-paste Option A (HF Spaces) / Option B (GitHub Pages + Render Free + Neon) guides in `docs/DEPLOYMENT_FREE_TIER.md` and `README.md`.
+
 ## [2.0.0] - 2026-12-02
 
 ### Added

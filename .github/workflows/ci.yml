@@ -58,7 +58,7 @@ jobs:
                 ;;
             esac
             case "$file" in
-              infra/*|scripts/*|backend/*|worker/*|frontend/*|.github/workflows/ci.yml|.gitlab-ci.yml|bitbucket-pipelines.yml)
+              infra/*|scripts/*|backend/*|worker/*|frontend/*|.github/workflows/ci.yml|.github/workflows/pages.yml|.gitlab-ci.yml|bitbucket-pipelines.yml)
                 infra_changed=true
                 ;;
             esac
@@ -149,10 +149,12 @@ jobs:
           bash -n scripts/setup_multi_remotes.sh
           bash -n scripts/push_all_remotes.sh
           bash -n infra/free-tier/oracle-vm-bootstrap.sh
+          bash -n infra/free-tier/huggingface-spaces/entrypoint.sh
           python3 -c '
           import pathlib, yaml
           for path in [
               ".github/workflows/ci.yml",
+              ".github/workflows/pages.yml",
               ".gitlab-ci.yml",
               "bitbucket-pipelines.yml",
               *sorted(str(p) for p in pathlib.Path("infra").rglob("*.yml")),
@@ -195,3 +197,11 @@ jobs:
           push: false
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
+      - name: Build all-in-one image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/all-in-one.Dockerfile
+          push: false
+          cache-from: type=gha,scope=allinone
+          cache-to: type=gha,mode=max,scope=allinone

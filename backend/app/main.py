@@ -6,12 +6,17 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.routing import APIRoute
 from sqlalchemy import select, text
+from starlette.routing import Match
+from starlette.types import Scope
 
 from . import __version__
 from .config import Settings, get_settings
@@ -30,9 +35,9 @@ from .security import (
     RateLimitRule,
     Role,
     SecretVault,
-    SecurityHeadersConfig,
     SecurityHeadersMiddleware,
     build_cors_config,
+    build_security_headers_config,
     hash_password,
 )
 from .services.errors import ApiError, explain_error_text, format_traceback
@@ -120,6 +125,68 @@ async def _monitoring_loop(runtime: AppRuntime) -> None:
         except Exception as exc:
             logger.warning("Background monitoring tick error: %s", exc)
         await asyncio.sleep(interval)
+
+
+_RESERVED_SPA_PREFIXES = ("/api", "/ws", "/health")
+
+
+def _is_reserved_spa_path(path: str) -> bool:
+    return any(path == prefix or path.startswith(f"{prefix}/") for prefix in _RESERVED_SPA_PREFIXES)
+
+
+class _SPARoute(APIRoute):
+    """Catch-all SPA route that never intercepts /api, /ws, or /health paths."""
+
+    def matches(self, scope: Scope) -> tuple[Match, Scope]:
+        path = str(scope.get("path", ""))
+        if _is_reserved_spa_path(path):
+            return Match.NONE, {}
+        return super().matches(scope)
+
+
+def _mount_static_spa(app: FastAPI, static_root: Path, index_file: Path) -> None:
+    """Register a safe catch-all GET route serving built SPA assets and index.html fallback."""
+
+    async def serve_spa(request: Request, full_path: str = "") -> FileResponse:
+        raw_path = request.url.path
+        if _is_reserved_spa_path(raw_path):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+        raw_asgi_path = request.scope.get("raw_path")
+        if isinstance(raw_asgi_path, (bytes, bytearray)):
+            raw_decoded = unquote(raw_asgi_path.decode("latin-1"))
+            if "\\" in raw_decoded or "\x00" in raw_decoded or ".." in raw_decoded.split("/"):
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+        cleaned = full_path.lstrip("/")
+        if not cleaned:
+            return FileResponse(index_file)
+
+        if "\x00" in cleaned or "\\" in cleaned:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+        segments = [seg for seg in cleaned.split("/") if seg]
+        if any(seg in (".", "..") or seg.startswith(".") for seg in segments):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+        candidate = (static_root / cleaned).resolve()
+        if not candidate.is_relative_to(static_root):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+        if candidate.is_file():
+            return FileResponse(candidate)
+
+        if cleaned == "assets" or cleaned.startswith("assets/"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+        return FileResponse(index_file)
+
+    app.router.routes.append(
+        _SPARoute("/", endpoint=serve_spa, methods=["GET"], include_in_schema=False)
+    )
+    app.router.routes.append(
+        _SPARoute("/{full_path:path}", endpoint=serve_spa, methods=["GET"], include_in_schema=False)
+    )
 
 
 def create_app(custom_settings: Settings | None = None) -> FastAPI:
@@ -318,7 +385,10 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     app.add_middleware(CSRFMiddleware, protector=csrf_protector)
     app.add_middleware(
         SecurityHeadersMiddleware,
-        config=SecurityHeadersConfig(enable_hsts=settings.enable_hsts),
+        config=build_security_headers_config(
+            enable_hsts=settings.enable_hsts,
+            allow_embed_origins=settings.allow_embed_origins,
+        ),
     )
     cors_kwargs = build_cors_config(settings.cors_origins)
     app.add_middleware(CORSMiddleware, **cors_kwargs)
@@ -351,6 +421,17 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     app.include_router(nodes.router)
     app.include_router(webhooks.router)
     app.include_router(audit.router)
+
+    if settings.serve_static_dir is not None:
+        static_root = settings.serve_static_dir.resolve()
+        index_file = static_root / "index.html"
+        if index_file.is_file():
+            _mount_static_spa(app, static_root, index_file)
+        else:
+            logger.warning(
+                "SERVE_STATIC_DIR=%s does not contain index.html; static SPA hosting disabled.",
+                static_root,
+            )
 
     return app
 
