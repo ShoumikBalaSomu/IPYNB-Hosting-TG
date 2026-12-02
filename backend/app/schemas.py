@@ -142,6 +142,10 @@ class BotResponse(BaseModel):
     ram_mb: float
     ram_limit_mb: int
     cpu_limit_percent: int
+    access_mode: str = "everyone"
+    allowed_users: list[str] = Field(default_factory=list)
+    blocked_users: list[str] = Field(default_factory=list)
+    access_denied_message: str = "You do not have permission to use this bot."
     venv_status: str
     created_at: UTCDatetime
     updated_at: UTCDatetime
@@ -484,3 +488,46 @@ class MonitoringOverviewResponse(BaseModel):
     bots: list[BotResponse]
     nodes: list[NodeResponse]
     recent_incidents: list[IncidentResponse]
+
+
+class BotAccessUpdateRequest(BaseModel):
+    """Per-bot end-user access control policy (who is allowed to use the hosted bot)."""
+
+    access_mode: Literal["everyone", "allowlist", "owner_only"] = "everyone"
+    allowed_users: list[str] = Field(default_factory=list, max_length=500)
+    blocked_users: list[str] = Field(default_factory=list, max_length=500)
+    access_denied_message: str = Field(
+        default="You do not have permission to use this bot.",
+        min_length=1,
+        max_length=280,
+    )
+
+
+class TelegramBotInfoResponse(BaseModel):
+    """Telegram Bot API 10.5 BotFullInfo summary (token is never returned)."""
+
+    configured: bool
+    token_env_key: str | None = None
+    bot_id: int | None = None
+    first_name: str | None = None
+    username: str | None = None
+    active_usernames: list[str] = Field(default_factory=list)
+    can_join_groups: bool | None = None
+    can_read_all_group_messages: bool | None = None
+    supports_inline_queries: bool | None = None
+    inline_query_placeholder: str | None = None
+    needs_inline_query_location: bool | None = None
+    has_topics_enabled: bool | None = None
+    has_topic_sidebar: bool | None = None
+    error: str | None = None
+
+
+class TelegramBotSettingsUpdateRequest(BaseModel):
+    """Telegram Bot API 10.5 setMySettings payload."""
+
+    can_join_groups: bool | None = None
+    can_read_all_group_messages: bool | None = None
+    supports_inline_queries: bool | None = None
+    has_topics_enabled: bool | None = None
+    has_topic_sidebar: bool | None = None
+    callback_query_mode: Literal["default", "auto", "inline"] | None = None

@@ -58,6 +58,8 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
     cookie_secure: bool = False
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    trust_proxy: bool = False
     enable_hsts: bool = False
 
     # Execution & Sandbox
@@ -123,6 +125,9 @@ class Settings(BaseSettings):
             if not self.federation_token.strip():
                 self.federation_token = _get_ephemeral_secret("FEDERATION_TOKEN", 32)
                 logger.warning("FEDERATION_TOKEN not set; using ephemeral development token.")
+
+        if self.cookie_samesite == "none" and not self.cookie_secure:
+            raise ValueError("COOKIE_SAMESITE='none' requires COOKIE_SECURE=true.")
 
         self.data_dir = Path(self.data_dir).resolve()
         self.workspaces_dir = Path(self.workspaces_dir).resolve()

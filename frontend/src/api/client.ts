@@ -3,6 +3,7 @@ import type {
   AuditLogResponse,
   AuditVerifyResponse,
   AuthSessionResponse,
+  BotAccessUpdatePayload,
   BotLogResponse,
   BotResponse,
   EnvVarResponse,
@@ -15,6 +16,8 @@ import type {
   NotebookVersionResponse,
   SessionStatusResponse,
   StructuredErrorPayload,
+  TelegramBotInfoResponse,
+  TelegramBotSettingsPayload,
   TotpEnableResponse,
   TotpSetupResponse,
   UserRole,
@@ -503,3 +506,30 @@ export const auditApi = {
       body: JSON.stringify(payload),
     }),
 };
+
+export function updateBotAccess(
+  botId: string,
+  payload: BotAccessUpdatePayload,
+): Promise<BotResponse> {
+  return request<BotResponse>(`/api/bots/${encodeURIComponent(botId)}/access`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getBotTelegramInfo(botId: string): Promise<TelegramBotInfoResponse> {
+  return request<TelegramBotInfoResponse>(`/api/bots/${encodeURIComponent(botId)}/telegram/info`);
+}
+
+export function updateBotTelegramSettings(
+  botId: string,
+  payload: TelegramBotSettingsPayload,
+): Promise<TelegramBotInfoResponse> {
+  return request<TelegramBotInfoResponse>(
+    `/api/bots/${encodeURIComponent(botId)}/telegram/settings`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+  );
+}

@@ -411,6 +411,109 @@ def run_browser_qa(work_dir: Path, *, screenshots_dir: Path | None = None) -> di
             page.get_by_role("tab", name="Live Console").click()
             expect(page.get_by_text("heartbeat tick=", exact=False).first).to_be_visible(timeout=12000)
 
+            # Exercise "Access & Telegram 10.5" tab (Everyone / Specific Users / Owner Only + BotFullInfo)
+            page.get_by_role("tab", name="Access & Telegram 10.5").click()
+            expect(page.get_by_role("heading", name="Who Can Use This Bot")).to_be_visible()
+            expect(
+                page.get_by_role("heading", name="Telegram Bot API 10.5 Controls (setMySettings)")
+            ).to_be_visible()
+            expect(page.get_by_text("Store TELEGRAM_BOT_TOKEN", exact=False)).to_be_visible(timeout=5000)
+
+            specific_radio = page.get_by_role("radio", name=re.compile("Specific Users"))
+            specific_radio.click()
+            expect(specific_radio).to_have_attribute("aria-checked", "true")
+            page.locator("#access-allowed-users").fill("123456789, @QaUser")
+            page.locator("#access-blocked-users").fill("999888")
+            page.locator("#access-denied-message").fill("Allowlisted QA users only.")
+            page.get_by_role("button", name="Save Access Policy").click()
+            expect(page.get_by_text("Access policy saved.", exact=False)).to_be_visible(timeout=5000)
+            expect(page.locator("#access-allowed-users")).to_have_value("123456789, @qauser")
+
+            owner_radio = page.get_by_role("radio", name=re.compile("Owner Only"))
+            owner_radio.click()
+            expect(owner_radio).to_have_attribute("aria-checked", "true")
+            page.get_by_role("button", name="Save Access Policy").click()
+            expect(page.get_by_text("Access policy saved.", exact=False)).to_be_visible(timeout=5000)
+
+            everyone_radio = page.get_by_role("radio", name=re.compile("Everyone"))
+            everyone_radio.click()
+            expect(everyone_radio).to_have_attribute("aria-checked", "true")
+            page.get_by_role("button", name="Save Access Policy").click()
+            expect(page.get_by_text("Access policy saved.", exact=False)).to_be_visible(timeout=5000)
+
+            desktop_access_audit = _assert_a11y_and_contrast(
+                page, label="desktop-1440-light-access-tab"
+            )
+
+            # Verify interactive Telegram Bot API 10.5 setMySettings / BotFullInfo controls cleanly
+            def _handle_tg_route(route: Any) -> None:
+                req = route.request
+                if req.url.endswith("/telegram/info"):
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps(
+                            {
+                                "configured": True,
+                                "token_env_key": "TELEGRAM_BOT_TOKEN",
+                                "bot_id": 105001,
+                                "first_name": "QA 10.5 Bot",
+                                "username": "qa_105_bot",
+                                "active_usernames": ["qa_105_bot"],
+                                "can_join_groups": True,
+                                "can_read_all_group_messages": False,
+                                "supports_inline_queries": False,
+                                "inline_query_placeholder": None,
+                                "needs_inline_query_location": False,
+                                "has_topics_enabled": False,
+                                "has_topic_sidebar": False,
+                                "error": None,
+                            }
+                        ),
+                    )
+                    return
+                if req.url.endswith("/telegram/settings"):
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps(
+                            {
+                                "configured": True,
+                                "token_env_key": "TELEGRAM_BOT_TOKEN",
+                                "bot_id": 105001,
+                                "first_name": "QA 10.5 Bot",
+                                "username": "qa_105_bot",
+                                "active_usernames": ["qa_105_bot"],
+                                "can_join_groups": True,
+                                "can_read_all_group_messages": False,
+                                "supports_inline_queries": False,
+                                "inline_query_placeholder": None,
+                                "needs_inline_query_location": False,
+                                "has_topics_enabled": True,
+                                "has_topic_sidebar": True,
+                                "error": None,
+                            }
+                        ),
+                    )
+                    return
+                route.continue_()
+
+            page.route("**/api/bots/*/telegram/*", _handle_tg_route)
+            page.get_by_role("tab", name="Control & Schedule").click()
+            page.get_by_role("tab", name="Access & Telegram 10.5").click()
+            expect(page.get_by_text("@qa_105_bot").first).to_be_visible(timeout=5000)
+            page.get_by_label("Private chat forum topics").check()
+            page.get_by_label("Show topic sidebar (requires topics)").check()
+            page.locator("#tg-callback-mode").select_option("inline")
+            page.get_by_role("button", name="Save to Telegram (Bot API 10.5)").click()
+            expect(
+                page.get_by_text("Telegram Bot API 10.5 settings updated live via setMySettings.")
+            ).to_be_visible(timeout=5000)
+            desktop_tg105_audit = _assert_a11y_and_contrast(
+                page, label="desktop-1440-light-telegram-105-controls"
+            )
+            page.unroute("**/api/bots/*/telegram/*", _handle_tg_route)
+
             # Test Poka-Yoke Force Kill modal (button disabled until exact bot name typed)
             page.get_by_role("tab", name="Control & Schedule").click()
             page.get_by_role("button", name="Force Kill").click()
@@ -510,6 +613,19 @@ def run_browser_qa(work_dir: Path, *, screenshots_dir: Path | None = None) -> di
             assert not page.evaluate("document.documentElement.classList.contains('dark')")
             page.wait_for_timeout(350)
             mobile_light_audit = _assert_a11y_and_contrast(page, label="mobile-375-light")
+
+            # Also verify "Access & Telegram 10.5" drawer tab on mobile 375x812 (zero overflow + WCAG AA)
+            page.locator("article", has_text="heartbeat_bot").get_by_role(
+                "button", name="Console & Control"
+            ).click()
+            page.get_by_role("tab", name="Access & Telegram 10.5").click()
+            expect(page.get_by_role("heading", name="Who Can Use This Bot")).to_be_visible()
+            expect(page.get_by_role("radio", name=re.compile("Specific Users"))).to_be_visible()
+            mobile_access_audit = _assert_a11y_and_contrast(
+                page, label="mobile-375-light-access-tab"
+            )
+            page.get_by_role("button", name="Close heartbeat_bot").click()
+
             if screenshots_dir:
                 page.screenshot(path=str(screenshots_dir / "mobile_375_light.png"), full_page=True)
 
@@ -526,9 +642,12 @@ def run_browser_qa(work_dir: Path, *, screenshots_dir: Path | None = None) -> di
             "server_5xx": 0,
             "audits": {
                 "desktop_light": desktop_light_audit,
+                "desktop_access_tab": desktop_access_audit,
+                "desktop_tg105_controls": desktop_tg105_audit,
                 "desktop_dark": desktop_dark_audit,
                 "mobile_dark": mobile_dark_audit,
                 "mobile_light": mobile_light_audit,
+                "mobile_access_tab": mobile_access_audit,
             },
         }
     finally:

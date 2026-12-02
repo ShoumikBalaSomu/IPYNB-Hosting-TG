@@ -79,7 +79,7 @@ def _issue_session(
         access_token,
         refresh_token,
         secure=runtime.settings.cookie_secure,
-        samesite="lax",
+        samesite=runtime.settings.cookie_samesite,
         access_max_age=runtime.settings.jwt_access_ttl_seconds,
         refresh_max_age=runtime.settings.jwt_refresh_ttl_seconds,
     )
@@ -87,7 +87,7 @@ def _issue_session(
         response,
         csrf_token,
         secure=runtime.settings.cookie_secure,
-        samesite="lax",
+        samesite=runtime.settings.cookie_samesite,
         max_age=runtime.settings.jwt_refresh_ttl_seconds,
     )
     return AuthSessionResponse(
@@ -292,6 +292,17 @@ async def refresh_session(
             explanation="Sign in with an active account.",
             code="user_inactive",
         )
+    # Rotate refresh token: revoke the consumed refresh JTI so it cannot be replayed.
+    runtime.jwt_manager.revoke_jti(claims.jti, expires_at=claims.exp)
+    if await db.get(RevokedToken, claims.jti) is None:
+        db.add(
+            RevokedToken(
+                jti=claims.jti,
+                user_id=claims.sub,
+                expires_at=datetime.fromtimestamp(claims.exp, tz=timezone.utc),
+            )
+        )
+        await db.commit()
     return _issue_session(response, user, runtime)
 
 
@@ -346,7 +357,11 @@ async def logout(
         ip_address=client_ip_from_request(request),
     )
     await db.commit()
-    clear_auth_cookies(response, secure=runtime.settings.cookie_secure, samesite="lax")
+    clear_auth_cookies(
+        response,
+        secure=runtime.settings.cookie_secure,
+        samesite=runtime.settings.cookie_samesite,
+    )
     return {"status": "logged_out"}
 
 
@@ -378,7 +393,7 @@ async def get_session_status(
                         response,
                         csrf_token,
                         secure=runtime.settings.cookie_secure,
-                        samesite="lax",
+                        samesite=runtime.settings.cookie_samesite,
                         max_age=runtime.settings.jwt_refresh_ttl_seconds,
                     )
                 return SessionStatusResponse(
@@ -402,6 +417,16 @@ async def get_session_status(
             )
             user = await db.get(User, claims.sub)
             if user is not None and user.is_active:
+                runtime.jwt_manager.revoke_jti(claims.jti, expires_at=claims.exp)
+                if await db.get(RevokedToken, claims.jti) is None:
+                    db.add(
+                        RevokedToken(
+                            jti=claims.jti,
+                            user_id=claims.sub,
+                            expires_at=datetime.fromtimestamp(claims.exp, tz=timezone.utc),
+                        )
+                    )
+                    await db.commit()
                 session_payload = _issue_session(response, user, runtime)
                 return SessionStatusResponse(
                     authenticated=True,
@@ -429,7 +454,7 @@ async def get_me(
             response,
             csrf_token,
             secure=runtime.settings.cookie_secure,
-            samesite="lax",
+            samesite=runtime.settings.cookie_samesite,
             max_age=runtime.settings.jwt_refresh_ttl_seconds,
         )
     return AuthSessionResponse(
@@ -447,6 +472,13 @@ async def totp_setup(
     runtime: RuntimeDep,
 ) -> TotpSetupResponse:
     """Generate a new encrypted TOTP secret and provisioning QR SVG (enabled only after verify)."""
+    if user.totp_enabled:
+        raise ApiError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="TOTP 2FA is already enabled on this account.",
+            explanation="Disable your existing 2FA using a valid authenticator or backup code before re-enrolling.",
+            code="totp_already_enabled",
+        )
     secret = generate_totp_secret()
     uri = get_provisioning_uri(secret, user.username, issuer=runtime.settings.totp_issuer)
     svg = generate_totp_qr_svg(uri)
@@ -569,6 +601,21 @@ async def update_user_role(
             code="user_not_found",
         )
     old_role = target.role
+    if old_role == Role.ADMIN.value and payload.role != Role.ADMIN.value:
+        active_admins = (
+            await db.execute(
+                select(func.count(User.id)).where(
+                    User.role == Role.ADMIN.value, User.is_active.is_(True)
+                )
+            )
+        ).scalar_one()
+        if active_admins <= 1:
+            raise ApiError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot demote the last active administrator.",
+                explanation="Promote another user to admin before lowering this account's role.",
+                code="last_admin_protected",
+            )
     target.role = payload.role
     await append_audit_log(
         db,

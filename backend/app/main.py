@@ -13,10 +13,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, text
 
+from . import __version__
 from .config import Settings, get_settings
 from .db import close_db, configure_database, get_session_factory, init_db
 from .deps import AppRuntime, is_jti_revoked_db
-from .models import User, WorkerNode
+from .models import Bot, User, WorkerNode
 from .routers import audit, auth, bots, monitoring, nodes, notebooks, webhooks
 from .security import (
     CSRFMiddleware,
@@ -24,6 +25,7 @@ from .security import (
     InMemorySlidingWindowRateLimiter,
     InMemoryTokenBlocklist,
     JWTManager,
+    MaxBodySizeMiddleware,
     RateLimitMiddleware,
     RateLimitRule,
     Role,
@@ -163,9 +165,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
         async def _scheduled_trigger(bot_id: str) -> None:
             async with session_factory() as sess:
-                bot = await sess.get(
-                    __import__("backend.app.models", fromlist=["Bot"]).Bot, bot_id
-                )
+                bot = await sess.get(Bot, bot_id)
                 if bot is None:
                     return
                 await supervisor.start_bot(
@@ -213,9 +213,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title=settings.app_name,
-        version="0.1.0",
+        version=__version__,
         lifespan=lifespan,
-        max_body_size=settings.max_upload_bytes + 2 * 1024 * 1024,
     )
 
     csrf_protector = CSRFProtector(
@@ -272,12 +271,19 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(Exception)
     async def _handle_unexpected_exc(_req: Request, exc: Exception) -> JSONResponse:
         logger.exception("Unhandled exception: %s", exc)
-        tb = format_traceback(exc) if settings.app_env != "production" else None
+        is_prod = settings.app_env == "production"
+        tb = None if is_prod else format_traceback(exc)
+        detail = "Internal server error." if is_prod else (str(exc) or type(exc).__name__)
+        explanation = (
+            "An unexpected server error occurred. Check the server logs for details."
+            if is_prod
+            else explain_error_text(str(exc))
+        )
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={
-                "detail": str(exc) or type(exc).__name__,
-                "explanation": explain_error_text(str(exc)),
+                "detail": detail,
+                "explanation": explanation,
                 "traceback": tb,
                 "code": "internal_error",
             },
@@ -285,8 +291,13 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     # Middleware stack (added inner -> outer; CORSMiddleware outermost)
     app.add_middleware(
+        MaxBodySizeMiddleware,
+        max_bytes=settings.max_upload_bytes + 2 * 1024 * 1024,
+    )
+    app.add_middleware(
         RateLimitMiddleware,
         limiter=rate_limiter,
+        trust_proxy=settings.trust_proxy,
         route_rules=(
             ("/api/auth/login", RateLimitRule(requests=25, window_seconds=60, scope="auth_login")),
             (
@@ -327,6 +338,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             "status": "ok" if db_status == "ok" else "degraded",
             "database": db_status,
             "engine": "ast_python_worker",
+            "version": __version__,
         }
 
     # Include routers

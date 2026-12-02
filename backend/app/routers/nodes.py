@@ -250,7 +250,15 @@ async def poll_node_jobs(
                 env_rows = (
                     await db.execute(select(BotEnvVar).where(BotEnvVar.bot_id == bot.id))
                 ).scalars().all()
-                env_map: dict[str, str] = {"BOT_ID": bot.name}
+                env_map: dict[str, str] = {
+                    "BOT_ID": bot.name,
+                    "BOT_ACCESS_MODE": bot.access_mode or "everyone",
+                    "BOT_ALLOWED_USERS": ",".join(bot.allowed_users or []),
+                    "BOT_BLOCKED_USERS": ",".join(bot.blocked_users or []),
+                    "BOT_ACCESS_DENIED_MESSAGE": (
+                        bot.access_denied_message or "You do not have permission to use this bot."
+                    ),
+                }
                 for ev in env_rows:
                     env_map[ev.key] = runtime.vault.decrypt(bot.id, ev.key, ev.encrypted_value)
                 dynamic_payload["env_vars"] = env_map

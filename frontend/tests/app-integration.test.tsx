@@ -332,4 +332,139 @@ describe('App integration & UX invariants', () => {
     fireEvent.change(phraseInput, { target: { value: 'ROTATE' } });
     expect(confirmBtn).toBeEnabled();
   });
+
+  it('configures per-bot access policy and Telegram Bot API 10.5 setMySettings with CSRF header', async () => {
+    let savedAccessBody = '';
+    let savedTgBody = '';
+    let accessCsrf = '';
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/session')) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            has_users: true,
+            session: {
+              user: MOCK_ADMIN,
+              csrf_token: 'csrf-tg-789',
+              expires_in: 1800,
+              requires_totp: false,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/monitoring/overview')) {
+        return new Response(JSON.stringify(MOCK_OVERVIEW), { status: 200 });
+      }
+      if (url.includes('/api/monitoring/metrics')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.endsWith('/api/bots/bot-1/logs?limit=200')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.endsWith('/api/bots/bot-1/access')) {
+        accessCsrf = new Headers(init?.headers).get('X-CSRF-Token') ?? '';
+        savedAccessBody = String(init?.body ?? '');
+        return new Response(
+          JSON.stringify({
+            ...MOCK_OVERVIEW.bots[0],
+            access_mode: 'allowlist',
+            allowed_users: ['123456789', '@alice'],
+            blocked_users: ['999'],
+            access_denied_message: 'Private team bot.',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/bots/bot-1/telegram/info')) {
+        return new Response(
+          JSON.stringify({
+            configured: true,
+            token_env_key: 'TELEGRAM_BOT_TOKEN',
+            bot_id: 998877,
+            first_name: 'StarterBot',
+            username: 'starter_demo_bot',
+            active_usernames: ['starter_demo_bot'],
+            can_join_groups: true,
+            can_read_all_group_messages: false,
+            supports_inline_queries: false,
+            inline_query_placeholder: null,
+            needs_inline_query_location: false,
+            has_topics_enabled: true,
+            has_topic_sidebar: true,
+            error: null,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/bots/bot-1/telegram/settings')) {
+        savedTgBody = String(init?.body ?? '');
+        return new Response(
+          JSON.stringify({
+            configured: true,
+            token_env_key: 'TELEGRAM_BOT_TOKEN',
+            bot_id: 998877,
+            first_name: 'StarterBot',
+            username: 'starter_demo_bot',
+            active_usernames: ['starter_demo_bot'],
+            can_join_groups: true,
+            can_read_all_group_messages: false,
+            supports_inline_queries: true,
+            inline_query_placeholder: null,
+            needs_inline_query_location: false,
+            has_topics_enabled: true,
+            has_topic_sidebar: true,
+            error: null,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('[]', { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    expect(await screen.findByText('heartbeat_bot')).toBeInTheDocument();
+
+    const consoleBtns = screen.getAllByRole('button', { name: /Console & Control/i });
+    fireEvent.click(consoleBtns[0]!);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Access & Telegram 10.5' }));
+
+    expect(await screen.findByText('@starter_demo_bot')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /Specific Users/i }));
+    fireEvent.change(screen.getByLabelText(/Allowed Users \/ Chats/i), {
+      target: { value: '123456789, @Alice' },
+    });
+    fireEvent.change(screen.getByLabelText(/Blocked Users \/ Chats/i), {
+      target: { value: '999' },
+    });
+    fireEvent.change(screen.getByLabelText(/Access Denied Reply Message/i), {
+      target: { value: 'Private team bot.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Access Policy' }));
+
+    expect(
+      await screen.findByText(/Access policy saved\. Restart the bot to apply/i),
+    ).toBeInTheDocument();
+    expect(accessCsrf).toBe('csrf-tg-789');
+    expect(JSON.parse(savedAccessBody)).toEqual({
+      access_mode: 'allowlist',
+      allowed_users: ['123456789', '@Alice'],
+      blocked_users: ['999'],
+      access_denied_message: 'Private team bot.',
+    });
+
+    fireEvent.click(screen.getByLabelText(/Inline query mode/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Telegram (Bot API 10.5)' }));
+    expect(
+      await screen.findByText(/Telegram Bot API 10\.5 settings updated live via setMySettings/i),
+    ).toBeInTheDocument();
+    expect(JSON.parse(savedTgBody)).toMatchObject({
+      supports_inline_queries: true,
+      has_topics_enabled: true,
+      has_topic_sidebar: true,
+    });
+  });
 });

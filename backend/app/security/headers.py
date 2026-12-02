@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import json
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -122,3 +123,77 @@ def build_cors_config(
         "expose_headers": list(expose_headers),
         "max_age": max_age,
     }
+
+
+class _BodyTooLargeError(Exception):
+    """Internal sentinel raised when streamed request body exceeds max_bytes."""
+
+
+class MaxBodySizeMiddleware:
+    """Pure ASGI middleware enforcing an upper bound on HTTP request body size (Content-Length + streaming)."""
+
+    def __init__(self, app: Any, *, max_bytes: int) -> None:
+        if max_bytes <= 0:
+            raise ValueError("max_bytes must be a positive integer.")
+        self.app = app
+        self.max_bytes = int(max_bytes)
+
+    async def _send_413(self, send: Any) -> None:
+        body = json.dumps(
+            {
+                "detail": f"Request body exceeds maximum allowed size of {self.max_bytes} bytes.",
+                "explanation": "Reduce the uploaded notebook or payload size and try again.",
+                "code": "payload_too_large",
+            }
+        ).encode("utf-8")
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/json; charset=utf-8"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        for key, val in scope.get("headers", []):
+            if key.lower() == b"content-length":
+                try:
+                    if int(val.decode("ascii").strip()) > self.max_bytes:
+                        await self._send_413(send)
+                        return
+                except ValueError:
+                    pass
+                break
+
+        received = 0
+        response_started = False
+
+        async def guarded_receive() -> dict[str, Any]:
+            nonlocal received
+            message = await receive()
+            if message.get("type") == "http.request":
+                chunk = message.get("body", b"")
+                received += len(chunk)
+                if received > self.max_bytes:
+                    raise _BodyTooLargeError()
+            return message
+
+        async def tracked_send(message: dict[str, Any]) -> None:
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, guarded_receive, tracked_send)
+        except _BodyTooLargeError:
+            if not response_started:
+                await self._send_413(send)

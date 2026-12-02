@@ -25,7 +25,7 @@ VITE_WS_BASE_URL=wss://api.your-domain.example
 ```
 
 - When omitted (`""`), the SPA uses same-origin `/api` and `/ws` paths (ideal for local Vite proxy or Docker Nginx reverse proxy).
-- On your backend control plane (`.env`), include your `https://<project>.pages.dev` and custom domain in `CORS_ORIGINS`, and set `COOKIE_SECURE=true` and `ENABLE_HSTS=true`.
+- On your backend control plane (`.env`), include your `https://<project>.pages.dev` and custom domain in `CORS_ORIGINS` (also enforced by `WS /ws/events` and `WS /ws/bots/{id}/logs` CSWSH origin checks), and set `COOKIE_SECURE=true`, `COOKIE_SAMESITE=none` (required for cross-origin cookies between Pages and a separate API domain), `TRUST_PROXY=true`, and `ENABLE_HSTS=true`.
 
 ## 3. SPA Routing & Security Headers
 

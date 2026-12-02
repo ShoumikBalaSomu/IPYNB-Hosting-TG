@@ -32,10 +32,14 @@ frontend/.vite/
 coverage/
 
 # Databases, runtime workspaces, logs, & archives
+data/
 *.db
+*.db-wal
+*.db-shm
 *.sqlite*
 *.log
 *.zip
+ipynb-hosting-server-production-v2.zip
 workspaces/
 
 # Handoff & local agent hooks

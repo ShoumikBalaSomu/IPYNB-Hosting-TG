@@ -22,6 +22,7 @@ from .security import (
     SecretVault,
     TokenClaims,
     TokenError,
+    extract_client_ip,
     extract_token_from_request,
 )
 from .services.errors import ApiError
@@ -179,8 +180,21 @@ async def require_federation_or_admin(
 FederationAuthDep = Annotated[str, Depends(require_federation_or_admin)]
 
 
+def is_allowed_ws_origin(origin: str | None, allowed_origins: list[str]) -> bool:
+    """Block Cross-Site WebSocket Hijacking (CSWSH) when a browser Origin header is present."""
+    if not origin:
+        return True
+    normalized = origin.strip().rstrip("/").lower()
+    allowed = {o.strip().rstrip("/").lower() for o in allowed_origins if o.strip()}
+    return normalized in allowed
+
+
 async def authenticate_websocket(websocket: WebSocket, runtime: RuntimeDep) -> TokenClaims | None:
-    """Verify JWT credentials for WebSocket endpoints from cookie, header, or `?token=`."""
+    """Verify WebSocket Origin allowlist and JWT credentials from cookie, header, or `?token=`."""
+    origin = websocket.headers.get("origin")
+    if not is_allowed_ws_origin(origin, runtime.settings.cors_origins):
+        return None
+
     token: str | None = None
     auth_hdr = websocket.headers.get("authorization", "")
     if auth_hdr.lower().startswith("bearer "):
@@ -198,6 +212,6 @@ async def authenticate_websocket(websocket: WebSocket, runtime: RuntimeDep) -> T
 
 
 def client_ip_from_request(request: Request) -> str:
-    if request.client and request.client.host:
-        return request.client.host
-    return "unknown"
+    runtime = getattr(request.app.state, "runtime", None)
+    trust_proxy = bool(runtime.settings.trust_proxy) if runtime is not None else False
+    return extract_client_ip(request, trust_proxy=trust_proxy)

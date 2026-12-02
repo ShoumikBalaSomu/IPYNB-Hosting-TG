@@ -327,6 +327,12 @@ class BotSupervisor:
                 for ev in env_res.scalars().all():
                     decrypted_env[ev.key] = self._vault.decrypt(bot.id, ev.key, ev.encrypted_value)
                 decrypted_env.setdefault("BOT_ID", bot.name)
+                decrypted_env["BOT_ACCESS_MODE"] = bot.access_mode or "everyone"
+                decrypted_env["BOT_ALLOWED_USERS"] = ",".join(bot.allowed_users or [])
+                decrypted_env["BOT_BLOCKED_USERS"] = ",".join(bot.blocked_users or [])
+                decrypted_env["BOT_ACCESS_DENIED_MESSAGE"] = (
+                    bot.access_denied_message or "You do not have permission to use this bot."
+                )
 
                 sanitized_env = build_sanitized_env(
                     decrypted_env,

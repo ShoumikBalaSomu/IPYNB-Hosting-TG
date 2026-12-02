@@ -9,11 +9,12 @@ Built with FastAPI, SQLAlchemy Async (SQLite WAL or Postgres), a lightweight AST
 1. **IPYNB Bot Hosting**: Upload `.ipynb` files (or import via SSRF-guarded Git URLs), run nbformat v4/v5 schema & non-blocking AST safety scans, provision cached per-bot virtualenvs (`requirements.txt` and shell-safe `%pip`/`!pip`), and supervise long-running processes with configurable exponential backoff and zero-zombie process-group reaping (`SIGTERM` -> timeout -> `SIGKILL`).
 2. **Server & Bot Telemetry**: Real-time `psutil` CPU, RAM, disk I/O, and network I/O sampling across the local host and federated worker nodes, stored as time-series samples with configurable threshold alert rules.
 3. **Granular Notebook Control**: Start, Stop, Restart, Force Kill (Poka-Yoke guarded), full-notebook or inclusive cell-range runs (`start_cell..end_cell`), cron/interval `APScheduler` triggers, live WebSocket + SSE `stdout`/`stderr` log streaming with search and download, AES-256-GCM encrypted per-bot env vars (masked in API/UI until explicit reveal), and immutable notebook version history with rollback.
-4. **Real-Time Uptime & Federation**: Continuous heartbeats, live WebSocket status events (`Online`, `Starting`, `Degraded/Restarting`, `Stopped`, `Crashed`), 24h/7d/30d uptime SLAs, incident logs with plain-English error explanations, Discord/Telegram/Slack/HTTP webhook alerts, and automatic failover across federated worker nodes (`worker/node_agent.py`).
+4. **Per-Bot Access Control & Telegram Bot API 10.5**: Choose per hosted bot whether **Everyone**, an explicit **Allowlist** (Telegram user IDs, `@usernames`, or group chat IDs), or **Owner Only** can use the bot (with blocklist override), manage Telegram Bot API 10.5 settings (`setMySettings`, `BotFullInfo`, topic sidebar, callback mode) directly from the dashboard, and bootstrap quickly with `templates/telegram_bot_api_10_5_starter.ipynb` + `worker.telegram_sdk`.
+5. **Real-Time Uptime & Federation**: Continuous heartbeats, live WebSocket status events (`Online`, `Starting`, `Degraded/Restarting`, `Stopped`, `Crashed`), 24h/7d/30d uptime SLAs, incident logs with plain-English error explanations, Discord/Telegram/Slack/HTTP webhook alerts, and automatic failover across federated worker nodes (`worker/node_agent.py`).
 
 ## Runtime Engine Decision
 
-`ast_python_worker` is locked as the production bot engine over `jupyter_client.KernelManager` based on local empirical benchmarks ([BENCHMARKS.md](BENCHMARKS.md)):
+`ast_python_worker` is locked as the production bot engine over `jupyter_client.KernelManager` based on local empirical benchmarks ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)):
 
 | Metric | `jupyter_client.KernelManager` | `ast_python_worker` | Delta |
 | --- | ---: | ---: | --- |

@@ -268,3 +268,112 @@ def test_non_failing_session_endpoint_and_utc_z_timestamps(client: TestClient) -
     assert ov["server_time"].endswith("Z")
     assert ov["nodes"][0]["last_heartbeat_at"].endswith("Z")
     assert hdrs["X-CSRF-Token"] == body["session"]["csrf_token"]
+
+
+def test_bot_access_policy_and_telegram_105_endpoints(
+    client: TestClient, monkeypatch
+) -> None:
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["version"] == "2.0.0"
+
+    hdrs, _ = register_and_login_admin(client)
+    up = client.post(
+        "/api/bots/upload",
+        files={"file": ("hb.ipynb", (FIXTURES_DIR / "heartbeat_bot.ipynb").read_bytes(), "application/json")},
+        data={"name": "tg-access-bot"},
+        headers=hdrs,
+    )
+    assert up.status_code == 201, up.text
+    bot_id = up.json()["id"]
+    assert up.json()["access_mode"] == "everyone"
+
+    # Empty allowlist rejected on allowlist / owner_only modes
+    bad = client.put(
+        f"/api/bots/{bot_id}/access",
+        json={"access_mode": "allowlist", "allowed_users": [], "blocked_users": []},
+        headers=hdrs,
+    )
+    assert bad.status_code == 400
+    assert bad.json()["code"] == "access_allowlist_empty"
+
+    # Normalized principals persisted cleanly
+    ok = client.put(
+        f"/api/bots/{bot_id}/access",
+        json={
+            "access_mode": "allowlist",
+            "allowed_users": ["1001", "@Alice"],
+            "blocked_users": ["@Spammer"],
+            "access_denied_message": "Members only.",
+        },
+        headers=hdrs,
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["access_mode"] == "allowlist"
+    assert ok.json()["allowed_users"] == ["1001", "@alice"]
+    assert ok.json()["blocked_users"] == ["@spammer"]
+    assert ok.json()["access_denied_message"] == "Members only."
+
+    # Telegram info without vaulted token returns configured=False; settings PUT rejects cleanly
+    info_unconf = client.get(f"/api/bots/{bot_id}/telegram/info")
+    assert info_unconf.status_code == 200
+    assert info_unconf.json()["configured"] is False
+
+    settings_missing = client.put(
+        f"/api/bots/{bot_id}/telegram/settings",
+        json={"has_topics_enabled": True},
+        headers=hdrs,
+    )
+    assert settings_missing.status_code == 400
+    assert settings_missing.json()["code"] == "telegram_token_missing"
+
+    # Store vaulted placeholder token & stub TelegramBotAPI105Client calls (no network egress)
+    client.put(
+        f"/api/bots/{bot_id}/env",
+        json={"key": "TELEGRAM_BOT_TOKEN", "value": "123456:TEST_SYNTHETIC_PLACEHOLDER"},
+        headers=hdrs,
+    )
+
+    from worker.telegram_sdk import TelegramBotAPI105Client
+
+    captured_calls: list[dict] = []
+
+    async def fake_get_me(self) -> dict:
+        return {
+            "id": 123456,
+            "first_name": "DemoBot",
+            "username": "demo_105_bot",
+            "active_usernames": ["demo_105_bot"],
+            "can_join_groups": True,
+            "can_read_all_group_messages": False,
+            "supports_inline_queries": True,
+            "has_topics_enabled": True,
+            "has_topic_sidebar": True,
+        }
+
+    async def fake_set_my_settings(self, **kwargs) -> bool:
+        captured_calls.append(kwargs)
+        return True
+
+    monkeypatch.setattr(TelegramBotAPI105Client, "get_me", fake_get_me)
+    monkeypatch.setattr(TelegramBotAPI105Client, "set_my_settings", fake_set_my_settings)
+
+    info_conf = client.get(f"/api/bots/{bot_id}/telegram/info")
+    assert info_conf.status_code == 200
+    assert info_conf.json()["configured"] is True
+    assert info_conf.json()["username"] == "demo_105_bot"
+    assert info_conf.json()["has_topic_sidebar"] is True
+
+    upd = client.put(
+        f"/api/bots/{bot_id}/telegram/settings",
+        json={
+            "can_join_groups": True,
+            "has_topics_enabled": True,
+            "has_topic_sidebar": True,
+            "callback_query_mode": "inline",
+        },
+        headers=hdrs,
+    )
+    assert upd.status_code == 200, upd.text
+    assert upd.json()["configured"] is True
+    assert captured_calls[0]["callback_query_mode"] == "inline"

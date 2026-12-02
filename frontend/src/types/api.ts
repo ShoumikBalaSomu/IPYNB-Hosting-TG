@@ -85,6 +85,10 @@ export interface BotResponse {
   ram_mb: number;
   ram_limit_mb: number;
   cpu_limit_percent: number;
+  access_mode?: 'everyone' | 'allowlist' | 'owner_only' | string;
+  allowed_users?: string[];
+  blocked_users?: string[];
+  access_denied_message?: string;
   venv_status: string;
   created_at: string;
   updated_at: string;
@@ -290,4 +294,37 @@ export interface WsEventPayload<T = Record<string, unknown>> {
   event: string;
   data: T;
   timestamp?: string;
+}
+
+export interface BotAccessUpdatePayload {
+  access_mode: 'everyone' | 'allowlist' | 'owner_only';
+  allowed_users: string[];
+  blocked_users: string[];
+  access_denied_message: string;
+}
+
+export interface TelegramBotInfoResponse {
+  configured: boolean;
+  token_env_key: string | null;
+  bot_id: number | null;
+  first_name: string | null;
+  username: string | null;
+  active_usernames: string[];
+  can_join_groups: boolean | null;
+  can_read_all_group_messages: boolean | null;
+  supports_inline_queries: boolean | null;
+  inline_query_placeholder: string | null;
+  needs_inline_query_location: boolean | null;
+  has_topics_enabled: boolean | null;
+  has_topic_sidebar: boolean | null;
+  error: string | null;
+}
+
+export interface TelegramBotSettingsPayload {
+  can_join_groups?: boolean;
+  can_read_all_group_messages?: boolean;
+  supports_inline_queries?: boolean;
+  has_topics_enabled?: boolean;
+  has_topic_sidebar?: boolean;
+  callback_query_mode?: 'default' | 'auto' | 'inline';
 }

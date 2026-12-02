@@ -2,6 +2,13 @@
 
 All notable changes to **IPYNB Hosting Server** are documented in this file.
 
+## [2.0.0] - 2026-12-02
+
+### Added
+- **Production Security Hardening**: Added production deployment controls (`APP_ENV=production` secret length enforcement, `COOKIE_SECURE`, `COOKIE_SAMESITE=none` validation for cross-origin SPA hosting, `TRUST_PROXY` proxy IP forwarding for rate limiting and audit logs, `ENABLE_HSTS`), `MaxBodySizeMiddleware` enforcing streaming and `Content-Length` upload caps, WebSocket `Origin` allowlist checks to block CSWSH, refresh-token JTI rotation on `/api/auth/refresh` and `/api/auth/session`, last-admin demotion protection, TOTP re-enrollment guard, and hardened `git clone` flags (`credential.helper=`, `http.followRedirects=false`).
+- **Per-Bot End-User Access Control**: Added `access_mode` (`everyone`, `allowlist`, `owner_only`), `allowed_users`, `blocked_users`, and `access_denied_message` persisted on `Bot`, exposed via `PUT /api/bots/{id}/access` and injected into supervised bot environments (`BOT_ACCESS_MODE`, `BOT_ALLOWED_USERS`, `BOT_BLOCKED_USERS`, `BOT_ACCESS_DENIED_MESSAGE`).
+- **Telegram Bot API 10.5 Integration & Starter Template**: Added `worker/telegram_sdk.py` (`BotAccessPolicy`, `build_aiogram_access_middleware`, `TelegramBotAPI105Client` supporting `getMe` `BotFullInfo`, `setMySettings`, `sendRichMessage`, `sendEphemeralReply`, `sendWidget`), backend endpoints `GET /api/bots/{id}/telegram/info` and `PUT /api/bots/{id}/telegram/settings`, the **Access & Telegram 10.5** Bot Detail Drawer tab, and `templates/telegram_bot_api_10_5_starter.ipynb`.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added

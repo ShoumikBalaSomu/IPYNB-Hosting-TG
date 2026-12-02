@@ -38,6 +38,7 @@ from ..deps import (
 )
 from ..models import Bot, BotEnvVar, BotLog, NotebookVersion
 from ..schemas import (
+    BotAccessUpdateRequest,
     BotCreateGitRequest,
     BotLogResponse,
     BotPolicyUpdateRequest,
@@ -47,6 +48,8 @@ from ..schemas import (
     EnvVarResponse,
     EnvVarRevealResponse,
     EnvVarSetRequest,
+    TelegramBotInfoResponse,
+    TelegramBotSettingsUpdateRequest,
 )
 from ..security import (
     NotebookValidationError,
@@ -999,3 +1002,186 @@ async def websocket_bot_logs(websocket: WebSocket, bot_id: str) -> None:
     except Exception:
         with contextlib.suppress(Exception):
             await websocket.close()
+
+
+# =============================================================================
+# Per-Bot Access Control (Everyone vs. Allowlist vs. Owner Only) & Telegram 10.5
+# =============================================================================
+
+
+async def _find_telegram_token(
+    db: AsyncSession, runtime: RuntimeDep, bot_id: str
+) -> tuple[str | None, str | None]:
+    """Look up an encrypted TELEGRAM_BOT_TOKEN (or BOT_TOKEN) in-memory without exposing it."""
+    env_rows = (
+        await db.execute(select(BotEnvVar).where(BotEnvVar.bot_id == bot_id))
+    ).scalars().all()
+    by_key = {row.key.upper(): row for row in env_rows}
+    for candidate in ("TELEGRAM_BOT_TOKEN", "TG_BOT_TOKEN", "BOT_TOKEN"):
+        row = by_key.get(candidate)
+        if row is not None:
+            return row.key, runtime.vault.decrypt(bot_id, row.key, row.encrypted_value)
+    return None, None
+
+
+@router.put("/{bot_id}/access", response_model=BotResponse)
+async def update_bot_access_policy(
+    bot_id: str,
+    payload: BotAccessUpdateRequest,
+    request: Request,
+    user: OperatorUserDep,
+    db: DbDep,
+) -> BotResponse:
+    """Configure who can use this hosted bot (everyone, specific allowlist, or owner only)."""
+    from worker.telegram_sdk import parse_principal_list
+
+    bot = await _require_bot(db, bot_id)
+    allowed = list(parse_principal_list(payload.allowed_users))
+    blocked = list(parse_principal_list(payload.blocked_users))
+
+    if payload.access_mode in ("allowlist", "owner_only") and not allowed:
+        raise ApiError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Add at least one Telegram user ID, @username, or chat ID for restricted access.",
+            explanation=(
+                "Allowlist and Owner Only modes require at least one permitted user or chat identifier."
+            ),
+            code="access_allowlist_empty",
+        )
+
+    bot.access_mode = payload.access_mode
+    bot.allowed_users = allowed
+    bot.blocked_users = blocked
+    bot.access_denied_message = payload.access_denied_message.strip()
+
+    await append_audit_log(
+        db,
+        actor_id=user.id,
+        actor_username=user.username,
+        actor_role=user.role,
+        action="bot.access_policy_updated",
+        resource_type="bot",
+        resource_id=bot.id,
+        ip_address=client_ip_from_request(request),
+        details={
+            "access_mode": bot.access_mode,
+            "allowed_count": len(allowed),
+            "blocked_count": len(blocked),
+        },
+    )
+    await db.commit()
+    await db.refresh(bot)
+    return await serialize_bot(db, bot)
+
+
+@router.get("/{bot_id}/telegram/info", response_model=TelegramBotInfoResponse)
+async def get_bot_telegram_info(
+    bot_id: str,
+    _user: ViewerUserDep,
+    db: DbDep,
+    runtime: RuntimeDep,
+) -> TelegramBotInfoResponse:
+    """Query Telegram Bot API 10.5 `getMe` (BotFullInfo) using the bot's vaulted token."""
+    from worker.telegram_sdk import TelegramAPIError, TelegramBotAPI105Client
+
+    await _require_bot(db, bot_id)
+    env_key, token = await _find_telegram_token(db, runtime, bot_id)
+    if not token:
+        return TelegramBotInfoResponse(configured=False)
+
+    try:
+        client = TelegramBotAPI105Client(token)
+        info = await client.get_me()
+    except (ValueError, TelegramAPIError) as exc:
+        return TelegramBotInfoResponse(
+            configured=True,
+            token_env_key=env_key,
+            error=str(exc),
+        )
+
+    return TelegramBotInfoResponse(
+        configured=True,
+        token_env_key=env_key,
+        bot_id=info.get("id"),
+        first_name=info.get("first_name"),
+        username=info.get("username"),
+        active_usernames=list(info.get("active_usernames") or []),
+        can_join_groups=info.get("can_join_groups"),
+        can_read_all_group_messages=info.get("can_read_all_group_messages"),
+        supports_inline_queries=info.get("supports_inline_queries"),
+        inline_query_placeholder=info.get("inline_query_placeholder"),
+        needs_inline_query_location=info.get("needs_inline_query_location"),
+        has_topics_enabled=info.get("has_topics_enabled"),
+        has_topic_sidebar=info.get("has_topic_sidebar"),
+    )
+
+
+@router.put("/{bot_id}/telegram/settings", response_model=TelegramBotInfoResponse)
+async def update_bot_telegram_settings(
+    bot_id: str,
+    payload: TelegramBotSettingsUpdateRequest,
+    request: Request,
+    user: OperatorUserDep,
+    db: DbDep,
+    runtime: RuntimeDep,
+) -> TelegramBotInfoResponse:
+    """Update Telegram Bot API 10.5 bot settings via `setMySettings` directly from the UI."""
+    from worker.telegram_sdk import TelegramAPIError, TelegramBotAPI105Client
+
+    await _require_bot(db, bot_id)
+    env_key, token = await _find_telegram_token(db, runtime, bot_id)
+    if not token:
+        raise ApiError(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No Telegram bot token found in Encrypted Env Vars.",
+            explanation="Store TELEGRAM_BOT_TOKEN (or BOT_TOKEN) in the Encrypted Env Vars tab first.",
+            code="telegram_token_missing",
+        )
+
+    try:
+        client = TelegramBotAPI105Client(token)
+        await client.set_my_settings(
+            can_join_groups=payload.can_join_groups,
+            can_read_all_group_messages=payload.can_read_all_group_messages,
+            supports_inline_queries=payload.supports_inline_queries,
+            has_topics_enabled=payload.has_topics_enabled,
+            has_topic_sidebar=payload.has_topic_sidebar,
+            callback_query_mode=payload.callback_query_mode,
+        )
+        info = await client.get_me()
+    except (ValueError, TelegramAPIError) as exc:
+        raise ApiError(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+            explanation="Telegram Bot API rejected or failed to apply setMySettings.",
+            code="telegram_api_error",
+        ) from exc
+
+    await append_audit_log(
+        db,
+        actor_id=user.id,
+        actor_username=user.username,
+        actor_role=user.role,
+        action="bot.telegram_settings_updated",
+        resource_type="bot",
+        resource_id=bot_id,
+        ip_address=client_ip_from_request(request),
+        details=payload.model_dump(exclude_none=True),
+    )
+    await db.commit()
+
+    return TelegramBotInfoResponse(
+        configured=True,
+        token_env_key=env_key,
+        bot_id=info.get("id"),
+        first_name=info.get("first_name"),
+        username=info.get("username"),
+        active_usernames=list(info.get("active_usernames") or []),
+        can_join_groups=info.get("can_join_groups"),
+        can_read_all_group_messages=info.get("can_read_all_group_messages"),
+        supports_inline_queries=info.get("supports_inline_queries"),
+        inline_query_placeholder=info.get("inline_query_placeholder"),
+        needs_inline_query_location=info.get("needs_inline_query_location"),
+        has_topics_enabled=info.get("has_topics_enabled"),
+        has_topic_sidebar=info.get("has_topic_sidebar"),
+    )

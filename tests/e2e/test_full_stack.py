@@ -270,6 +270,7 @@ def test_full_stack_live_uvicorn_worker_and_all_features(tmp_path: Path) -> None
             # --- Security Headers & Unauthenticated Guard ---
             health = client.get("/health")
             assert health.status_code == 200
+            assert health.json()["version"] == "2.0.0"
             assert health.headers.get("x-content-type-options") == "nosniff"
             assert health.headers.get("x-frame-options") == "DENY"
             assert "default-src" in (health.headers.get("content-security-policy") or "")
@@ -649,6 +650,65 @@ def test_full_stack_live_uvicorn_worker_and_all_features(tmp_path: Path) -> None
                 desc="bot failover reassigned away from dead node",
             )
             client.post(f"/api/bots/{hb_id}/stop", headers=admin_hdrs)
+
+            # Verify per-bot access policy persistence & live BotAccessPolicy.from_env() injection
+            acc_resp = client.put(
+                f"/api/bots/{hb_id}/access",
+                json={
+                    "access_mode": "allowlist",
+                    "allowed_users": ["1001", "@Alice"],
+                    "blocked_users": ["999"],
+                    "access_denied_message": "Allowlisted only.",
+                },
+                headers=admin_hdrs,
+            )
+            assert acc_resp.status_code == 200, acc_resp.text
+            assert acc_resp.json()["allowed_users"] == ["1001", "@alice"]
+            tg_info = client.get(f"/api/bots/{hb_id}/telegram/info")
+            assert tg_info.status_code == 200
+            assert tg_info.json()["configured"] is False
+
+            policy_nb = {
+                "nbformat": 4,
+                "nbformat_minor": 5,
+                "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}},
+                "cells": [
+                    {
+                        "cell_type": "code",
+                        "id": "policy-check",
+                        "metadata": {},
+                        "execution_count": None,
+                        "outputs": [],
+                        "source": [
+                            "from worker.telegram_sdk import BotAccessPolicy\n",
+                            "p = BotAccessPolicy.from_env()\n",
+                            "print(f'POLICY_CHECK mode={p.mode} alice={p.is_allowed(username=\"alice\")} bob={p.is_allowed(username=\"bob\")}', flush=True)\n",
+                        ],
+                    }
+                ],
+            }
+            up_pol = client.post(
+                "/api/bots/upload",
+                files={"file": ("policy_probe.ipynb", json.dumps(policy_nb).encode("utf-8"), "application/json")},
+                data={"name": "e2e-policy-probe"},
+                headers=admin_hdrs,
+            )
+            assert up_pol.status_code == 201, up_pol.text
+            pol_id = up_pol.json()["id"]
+            assert client.put(
+                f"/api/bots/{pol_id}/access",
+                json={"access_mode": "allowlist", "allowed_users": ["@Alice"], "blocked_users": []},
+                headers=admin_hdrs,
+            ).status_code == 200
+            assert client.post(f"/api/bots/{pol_id}/start", headers=admin_hdrs).status_code == 200
+            _wait_until(
+                lambda: any(
+                    "POLICY_CHECK mode=allowlist alice=True bob=False" in ln["message"]
+                    for ln in client.get(f"/api/bots/{pol_id}/logs").json()
+                ),
+                timeout=10.0,
+                desc="BotAccessPolicy.from_env inside live runner",
+            )
 
             # Verify immutable hash-chained audit trail
             audit_verify = client.get("/api/audit/verify").json()

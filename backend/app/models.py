@@ -171,6 +171,16 @@ class Bot(Base):
     ram_mb: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     ram_limit_mb: Mapped[int] = mapped_column(Integer, default=512, nullable=False)
     cpu_limit_percent: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    # Per-bot end-user access policy (Everyone vs. Allowlist vs. Owner Only)
+    access_mode: Mapped[str] = mapped_column(String(32), default="everyone", nullable=False)
+    allowed_users: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    blocked_users: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    access_denied_message: Mapped[str] = mapped_column(
+        String(280),
+        default="You do not have permission to use this bot.",
+        nullable=False,
+    )
+
     venv_status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
     venv_log: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)

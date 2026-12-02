@@ -2,6 +2,7 @@ import type { BotResponse, NodeResponse } from '../types/api';
 import type { BotDrawerTab } from '../utils/urlState';
 import type { PendingAction } from './BotsOverviewSection';
 import { SlideDrawer } from './SlideDrawer';
+import { BotAccessTelegramTab } from './bot-drawer/BotAccessTelegramTab';
 import { BotConsoleTab } from './bot-drawer/BotConsoleTab';
 import { BotControlTab } from './bot-drawer/BotControlTab';
 import { BotEnvTab } from './bot-drawer/BotEnvTab';
@@ -26,6 +27,7 @@ const TABS: Array<{ id: BotDrawerTab; label: string }> = [
   { id: 'console', label: 'Live Console' },
   { id: 'env', label: 'Encrypted Env Vars' },
   { id: 'notebook', label: 'Cells & Versions' },
+  { id: 'telegram', label: 'Access & Telegram 10.5' },
 ];
 
 export function BotDetailDrawer({
@@ -96,6 +98,13 @@ export function BotDetailDrawer({
             <BotConsoleTab key={`console-${bot.id}`} botId={bot.id} />
           ) : activeTab === 'env' ? (
             <BotEnvTab key={`env-${bot.id}`} botId={bot.id} canOperate={canOperate} />
+          ) : activeTab === 'telegram' ? (
+            <BotAccessTelegramTab
+              key={`tg-${bot.id}`}
+              bot={bot}
+              canOperate={canOperate}
+              onBotUpdated={onBotUpdated}
+            />
           ) : (
             <BotNotebookTab
               key={`nb-${bot.id}`}

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ipynb-hosting-worker"
-version = "0.1.0"
+version = "2.0.0"
 description = "Sandboxed IPYNB execution engine and federated node agent"
 requires-python = ">=3.11"
 dependencies = [
@@ -18,4 +18,4 @@ dependencies = [
 ]
 
 [tool.setuptools.py-modules]
-py-modules = ["notebook_engine", "runner", "node_agent"]
+py-modules = ["notebook_engine", "runner", "node_agent", "telegram_sdk"]

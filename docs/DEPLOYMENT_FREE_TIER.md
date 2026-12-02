@@ -144,12 +144,17 @@ FEDERATION_TOKEN=...
 # Match exact deployed Cloudflare Pages / Vercel origin(s)
 CORS_ORIGINS=https://your-app.pages.dev,https://your-app.vercel.app
 COOKIE_SECURE=true
+# Use 'none' (requires COOKIE_SECURE=true) when the SPA is hosted on Cloudflare Pages /
+# Vercel on a different domain from the API; use 'lax' for same-origin reverse proxies.
+COOKIE_SAMESITE=none
+# Required behind reverse proxies (Cloudflare Tunnel, Nginx, Caddy, Render, Koyeb)
+TRUST_PROXY=true
 ENABLE_HSTS=true
 ```
 
 3. **Initialize schema & migrate data:**
-   - On startup, FastAPI (`init_db()` in `backend/app/db.py`) automatically creates all tables (`users`, `bots`, `notebook_versions`, `bot_env_vars`, `bot_logs`, `worker_nodes`, `node_jobs`, `metric_samples`, `uptime_checks`, `incidents`, `webhook_targets`, `audit_events`) in Postgres.
+   - On startup, FastAPI (`init_db()` in `backend/app/db.py`) automatically creates all tables (`users`, `bots`, `notebook_versions`, `bot_env_vars`, `bot_logs`, `worker_nodes`, `node_jobs`, `metric_samples`, `uptime_checks`, `incidents`, `webhook_targets`, `audit_events`) in Postgres (including `v2.0.0` per-bot `access_mode`, `allowed_users`, `blocked_users`, `access_denied_message`, and `telegram_settings_json` columns).
    - Re-upload `.ipynb` files and re-enter bot env vars in the UI (or rotate keys with the Control Plane Master Key Rotation workflow if keeping an existing DB while rotating `MASTER_KEY`).
 4. **Update worker nodes & verify:**
    - Update `CONTROL_PLANE_URL` and `FEDERATION_TOKEN` on your Oracle VM (`/etc/ipynb-worker/worker.env`) and standby platforms, then restart `ipynb-worker.service`.
-   - Confirm `GET https://api.your-domain.example/health` returns `200 OK` and your Oracle VM node appears as `Online` in the Server & Federation drawer.
+   - Confirm `GET https://api.your-domain.example/api/health` returns `200 OK` with `"version": "2.0.0"` and `Strict-Transport-Security`, and your Oracle VM node appears as `Online` in the Server & Federation drawer.

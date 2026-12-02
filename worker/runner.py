@@ -70,6 +70,10 @@ def main() -> int:
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     apply_child_limits(plan.get("limits", {}))
 
+    repo_root = str(Path(__file__).resolve().parents[1])
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+
     cells = plan.get("cells", [])
     namespace: dict[str, Any] = {
         "__name__": "__main__",

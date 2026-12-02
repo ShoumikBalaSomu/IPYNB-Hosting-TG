@@ -57,6 +57,8 @@ EXCLUDED_SUFFIXES = (
     ".pyo",
     ".pyd",
     ".db",
+    ".db-wal",
+    ".db-shm",
     ".sqlite",
     ".sqlite3",
     ".log",

@@ -1,4 +1,4 @@
-export type BotDrawerTab = 'control' | 'console' | 'env' | 'notebook';
+export type BotDrawerTab = 'control' | 'console' | 'env' | 'notebook' | 'telegram';
 export type GlobalDrawer = 'nodes' | 'security' | 'import' | null;
 
 export interface DashboardUrlState {
@@ -8,7 +8,7 @@ export interface DashboardUrlState {
   q: string;
 }
 
-const VALID_TABS: ReadonlySet<string> = new Set(['control', 'console', 'env', 'notebook']);
+const VALID_TABS: ReadonlySet<string> = new Set(['control', 'console', 'env', 'notebook', 'telegram']);
 const VALID_DRAWERS: ReadonlySet<string> = new Set(['nodes', 'security', 'import']);
 
 export function readUrlState(): DashboardUrlState {

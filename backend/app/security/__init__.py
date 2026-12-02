@@ -29,6 +29,7 @@ from .csrf import (
 )
 from .headers import (
     DEFAULT_CSP,
+    MaxBodySizeMiddleware,
     SecurityHeadersConfig,
     SecurityHeadersMiddleware,
     build_cors_config,
@@ -203,6 +204,7 @@ __all__ = [
     "build_container_command",
     # headers & cors
     "DEFAULT_CSP",
+    "MaxBodySizeMiddleware",
     "SecurityHeadersConfig",
     "SecurityHeadersMiddleware",
     "build_cors_config",
