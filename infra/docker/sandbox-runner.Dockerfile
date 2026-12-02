@@ -32,7 +32,7 @@ FROM python:3.12-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONNOUSERSITE=1 \
-    PATH="/opt/venv/bin:/usr/local/bin:/usr/bin:/bin" \
+    PATH="/opt/venv/bin:${PATH}" \
     HOME=/workspace \
     TMPDIR=/tmp \
     IPYTHONDIR=/tmp/ipython \
